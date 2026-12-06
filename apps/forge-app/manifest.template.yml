@@ -1,0 +1,15 @@
+# TrialRelay Forge manifest template
+# Status: not deployable
+# Reason: this app has not been registered with Atlassian Forge.
+# Forge assigns app.id during `forge create` or `forge register`.
+# Do not invent a placeholder app id.
+# Do not declare product modules or scopes until a host product is selected
+# and a later milestone implements a real module.
+#
+# Verified from Atlassian Forge manifest documentation on 2026-12-06:
+# - A manifest needs app, permissions, and modules.
+# - app.runtime.name supports nodejs24.x (recommended), nodejs22.x, and nodejs20.x.
+# - app.id is an Atlassian resource identifier supplied by the Forge CLI.
+#
+# This file is documentation for that future manifest. It is intentionally
+# not valid deployable YAML content beyond comments.

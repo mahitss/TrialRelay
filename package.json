@@ -1,0 +1,30 @@
+{
+  "name": "trialrelay",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Operational coordination for clinical-trial protocol amendments and evidence-backed site activation.",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --experimental-strip-types --test \"tests/unit/**/*.test.ts\"",
+    "secrets:check": "node scripts/check-secrets.mjs",
+    "build": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@trialrelay/domain": "workspace:*",
+    "@types/node": "^24.19.4",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}

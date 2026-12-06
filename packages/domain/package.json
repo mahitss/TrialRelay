@@ -1,0 +1,11 @@
+{
+  "name": "@trialrelay/domain",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Pure domain primitives for identifiers, tenant checks, readiness, evidence transitions, and activation authority.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

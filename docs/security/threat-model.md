@@ -1,0 +1,77 @@
+# Threat model
+
+Status: M001 baseline. This is an engineering threat model for the system we intend to build. Controls marked "later" are not implemented. Do not read this file as a certification or a penetration test.
+
+Method: identify the abuse, the M001 exposure, and the required control. Assets are operational records (plans, evidence status, readiness, activation rulings, history) and credentials. Participant data is not an asset of this system because it is forbidden.
+
+## Cross-tenant access
+
+Abuse: a user in tenant A reads or updates tenant B's study, evidence, or activation state.
+
+M001 exposure: no stored records. `assertSameTenant` rejects unequal or invalid tenant ids when a caller uses it.
+
+Required control: every future query and mutation carries the tenant taken from the trusted installation context. Forge's documented installation partition stops one site installation from reading another installation's hosted storage. It does not, by itself, separate two sponsors who share one Atlassian site. The product tenant id is still mandatory. This dual boundary is an assumption about how we will use the platform; the Forge partition behavior cited here is from the Key-Value Store documentation read on 2026-12-06, and it has not been re-checked with a live app.
+
+## Unauthorized activation
+
+Abuse: a site is marked activated by someone who is not the activation authority, by a forged request, or by the software itself.
+
+M001 exposure: `decideActivation` returns `human_activation` only for actor `human`, decision `activate`, and readiness `ready`. It returns `non_human_actor` for `ai` and `system`. It denies unrecognized input.
+
+Gap: the function believes the actor kind it receives. There is no resolver, no Atlassian principal check, and no session. A unit test that passes `actor: "human"` is proving the policy, not an identity boundary.
+
+Required control: the future resolver derives the principal with Forge APIs, maps that principal to a role on the server, and ignores any actor field in the client payload. Activation is a distinct operation from readiness evaluation.
+
+## Evidence tampering
+
+Abuse: evidence is accepted without submission, rewritten after acceptance, or marked satisfied by the same request that uploads it.
+
+M001 exposure: `applyEvidenceOperation` allows `accept` only from `submitted`. `accepted` has no outbound transition in this foundation. Submission and acceptance cannot be one transition.
+
+Gap: there is no stored record, no hash of the evidence body, and no reviewer identity. A later writer could bypass the function if a resolver updates storage directly. Reviewers have to be required to call the transition function, and the store has to reject illegal status jumps. That store rule is not built. Whether Forge storage can enforce it has not been verified.
+
+## Replayed operations
+
+Abuse: a retried request activates a site twice, accepts evidence twice, or applies a second amendment action after the first attempt timed out.
+
+M001 exposure: pure functions are idempotent only in the trivial sense that they have no side effects. They do not detect replays.
+
+Required control: each mutating command carries an idempotency key. If the first outcome is unknown, the system does not apply a second effect. Unknown replay state fails closed. Key storage and the uniqueness constraint are later work and are unverified on Forge.
+
+## External API failures
+
+Abuse: a failed or partial call to Jira, Forge storage, or a future sponsor system is treated as success, or a retry duplicates the business effect.
+
+M001 exposure: no external calls.
+
+Required control: transport failures and unknown results leave readiness and activation unchanged and surface an error to the caller. Errors are not swallowed. Timeouts and retry counts remain undecided until an integration exists.
+
+## Secret exposure
+
+Abuse: a Forge token, Atlassian API token, or private key is committed, logged, or granted to CI.
+
+M001 exposure: CI permissions are `contents: read`. The workflow does not receive secrets and does not deploy. `scripts/check-secrets.mjs` scans the worktree for a small set of high-confidence token patterns. That scan is not a complete secret-detection product.
+
+Required control: credentials stay in Forge encrypted variables or the host's secret store when they are eventually required. They are not committed. The scanner's pattern list must grow if new credential types are introduced. GitHub Actions are pinned to commit SHAs for the three actions this workflow uses; that pin was taken from tag listings on 2026-12-06 and has not been re-checked against a signed provenance service.
+
+## Prompt injection
+
+Abuse: text inside evidence, a protocol title, or a requirement label instructs an AI feature to mark a requirement satisfied or to activate a site.
+
+M001 exposure: no model is called. Requirement keys already reject spaces and prose so a key cannot carry an instruction sentence. That is a grammar limit, not an AI defense.
+
+Required control: model input from users and documents is treated as data. The application does not parse model output into `satisfied`, `accepted`, or an activation ruling. A human records those states through the authorized operations. This control is a product rule until an AI feature exists.
+
+## Sensitive data leakage
+
+Abuse: participant identifiers, contact details, or clinical notes are stored in ids, requirement keys, logs, tickets, or error messages.
+
+M001 exposure: the domain grammar accepts only token-shaped ids and requirement codes. Tests use synthetic tokens. Error strings for tenant mismatch do not echo the id values. Identifier validation errors do echo the expected prefix, which is not customer data.
+
+Required control: schemas and code review reject fields whose purpose is to hold participant-identifiable information. Logs avoid raw payloads. Support bundles use synthetic reproductions. This repository does not claim a privacy regulation compliance program.
+
+## Out of scope for this threat model
+
+- Atlassian platform vulnerabilities and the security of Forge's multi-tenant infrastructure.
+- Endpoint security on investigator workstations.
+- Legal review of clinical-trial obligations.

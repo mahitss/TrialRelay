@@ -1,0 +1,7 @@
+{
+  "name": "@trialrelay/forge-app",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "Future Atlassian Forge app. Not registered. No runtime code in M001."
+}

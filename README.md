@@ -1,0 +1,106 @@
+# TrialRelay
+
+TrialRelay coordinates the operational work of applying a clinical-trial protocol amendment across participating research sites. A site becomes ready for activation only after a deterministic check of human-reviewed obligations and evidence. A person authorizes activation. The software does not.
+
+TrialRelay is an Atlassian Forge application under construction. Milestone M001 establishes the repository, the documentation, the verification pipeline, and a small pure domain package. It does not ship a usable product workflow.
+
+## Problem
+
+Protocol amendments create a burst of site-level work: obligations have to be planned, tasks have to be carried out, and evidence has to be reviewed before a site should be treated as ready. That work is easy to scatter across tickets, mail, and spreadsheets, and it is easy for a status field to move forward while a mandatory item is still unknown.
+
+TrialRelay exists to keep that coordination explicit: what changed, what each site must do, what evidence was submitted, what a reviewer accepted, and which person authorized activation.
+
+## Product boundaries
+
+TrialRelay records operational coordination and the history of those actions.
+
+It is a coordination record for study registration, site registration, protocol versions, amendments, obligation plans, site tasks, evidence review, readiness, and activation decisions.
+
+The following products and decisions stay outside TrialRelay:
+
+- Clinical trial management, electronic trial master file, electronic data capture, quality management, and regulatory systems of record.
+- Clinical, ethics, medical, and regulatory decisions.
+- Patient-level or participant-identifiable data. Use synthetic operational data only.
+- Compliance claims. This repository does not assert HIPAA, GDPR, GxP, or 21 CFR Part 11 conformity.
+
+A distribution license has not been selected. Packages are marked `UNLICENSED`.
+
+## Architecture
+
+TrialRelay is a modular monolith in one repository. Domain rules live in `packages/domain` and do not import the Forge SDK. The Forge app will live in `apps/forge-app` once it is registered. Persistence, user interface, and external integrations are not implemented.
+
+```text
+trialrelay/
+├── apps/forge-app/          # reserved; app not registered
+├── packages/domain/         # pure identifiers, readiness, evidence, activation
+├── docs/                    # product, architecture, security, decisions, milestones
+├── tests/unit/              # toolchain and domain tests
+├── scripts/check-secrets.mjs
+└── .github/workflows/ci.yml
+```
+
+`packages/workflow`, `packages/evidence`, and `packages/shared` are not created. There is not yet a second implementation that needs those packages. Evidence and activation rules currently fit in the domain package. See [ADR-0001](docs/decisions/ADR-0001-forge-first-modular-monolith.md) and [ADR-0002](docs/decisions/ADR-0002-deterministic-readiness-and-human-authorized-activation.md).
+
+## Technology stack
+
+| Choice                                                  | Role                                                                                      |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| TypeScript 6.0.3, strict compiler options               | Domain code and tests. typescript-eslint 8.74 requires a TypeScript version below 6.1.    |
+| Node.js 24                                              | Local runtime and CI. Aligns with the Forge `nodejs24.x` runtime documented by Atlassian. |
+| pnpm 12.18.0                                            | Workspace install. The lockfile is the reproducible install record.                       |
+| ESLint with typescript-eslint strict type-checked rules | Static checks                                                                             |
+| Prettier                                                | Formatting                                                                                |
+| `node:test`                                             | Unit tests, executed by Node's type stripping                                             |
+| GitHub Actions                                          | Install, format, lint, typecheck, test, secret scan, build                                |
+| Atlassian Forge                                         | Intended host platform. Not registered in M001.                                           |
+
+pnpm is the package manager because the implementation environment already has pnpm 12.18.0 and a single lockfile can pin the workspace. npm is available and was not selected.
+
+Forge CLI was not available during M001, so feasibility is documented rather than deployed. Details and unverified assumptions are in the [architecture overview](docs/architecture/overview.md).
+
+## Development
+
+Requirements: Node.js 24 or newer, and pnpm 12.18.0 (`packageManager` in `package.json`).
+
+```bash
+pnpm install
+pnpm format:check
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm secrets:check
+pnpm build
+```
+
+`pnpm format` writes Prettier changes. Build output goes to `dist/` and is gitignored.
+
+Do not put API tokens, Forge credentials, or real study data in the worktree.
+
+## Testing
+
+Unit tests cover identifier validation, tenant mismatch, readiness including unknown mandatory requirements, activation rulings, evidence transitions, the Node.js major version, and the absence of Forge or I/O imports in the domain sources.
+
+Integration and acceptance suites start when there is a registered app and a workflow to exercise. See [tests/README.md](tests/README.md).
+
+## Current implementation status
+
+M001 is the engineering foundation.
+
+Implemented:
+
+- Repository standards, documentation, threat model, and two architecture decision records.
+- GitHub Actions CI with `contents: read`.
+- `@trialrelay/domain` pure functions and unit tests.
+
+Not implemented:
+
+- Forge app registration, manifest modules, scopes, UI, resolvers, or storage.
+- Study, site, protocol, amendment, task, or audit persistence.
+- Authentication. The domain policy can still be called with a client-supplied actor value. That is not an authorization boundary.
+- Deployment.
+
+Product requirements for the later MVP are in [docs/product/requirements.md](docs/product/requirements.md). Initial repository state is in [docs/milestones/M001-reconnaissance.md](docs/milestones/M001-reconnaissance.md).
+
+## Security
+
+Report vulnerabilities through [GitHub private vulnerability reporting](https://github.com/mahitss/TrialRelay/security/advisories/new). Read [SECURITY.md](SECURITY.md) and the [threat model](docs/security/threat-model.md) before adding integrations or mutation APIs.
