@@ -3,5 +3,6 @@
   "version": "0.0.0",
   "private": true,
   "license": "UNLICENSED",
+  "type": "module",
   "description": "Future Atlassian Forge app. Not registered. No runtime code in M001."
 }

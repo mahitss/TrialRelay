@@ -9,4 +9,8 @@ M001 does not register an app and does not add a Forge SDK dependency.
 - `manifest.template.yml` is a comment-only feasibility note. It is not a deployable manifest.
 - No Jira, Confluence, or Compass module is declared. The host product has not been selected.
 
-Do not run a deployment from this directory. Deployment and secrets are out of scope for M001.
+M002.1 added `src/diagnostic-authorization.ts`. It is a local authorization fixture, not a registered resolver. It imports `@trialrelay/domain` and does not import `@forge/*`.
+
+`manifest.template.yml` is still not a deployable manifest. No app id was created. `forge register` and `forge login` require an interactive Atlassian session, which is not available in this environment.
+
+Do not deploy from this directory.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M002.1 — Forge live validation, partial
+
+- Installed the Forge CLI from the public npm registry. Live login, lint, storage, and packaging were not run.
+- Added a local diagnostic that ignores client identity fields and does not grant readiness. It is not a Forge invocation.
+
 ### M002 — Forge feasibility
 
 - Documented runtime, identity, tenant, storage, host, and cost findings from Atlassian documentation retrieved on 2026-12-07.
