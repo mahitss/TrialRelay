@@ -7,6 +7,7 @@
 - Installed the Forge CLI from the public npm registry. Live login, lint, storage, and packaging were not run.
 - Added a local diagnostic that ignores client identity fields and does not grant readiness. It is not a Forge invocation.
 - Renamed the fixture result so passing preconditions are not described as human authorization or an applied effect.
+- Merged that correction into the M002.1 branch. Live Forge validation is still not established.
 
 ### M002 — Forge feasibility
 

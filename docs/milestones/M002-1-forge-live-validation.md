@@ -2,9 +2,19 @@
 
 - Verdict: **M002.1 PARTIAL**
 - Base: `origin/main` `e56dfdd21cf919033a776955820eff838b8da96c` (merge of PR #3, which contains `062e478`)
-- Branch start: that same SHA
+- Integrated head: `38bc0818821e676cd5ea5e90cd5e6511fd45cc0d` on `feat/m002-1-forge-live-validation`
 - Date: 2026-12-07
 - Cost: ₹0. No app was registered and no Forge resource was invoked.
+
+## Integration
+
+PR #5 (`c651e70dc362441b90465b52262b894ea0026a6e`) was merged into PR #4's branch with merge commit `38bc0818821e676cd5ea5e90cd5e6511fd45cc0d` at 2026-12-07T18:26:09Z. The merge was a normal merge commit. History was not rewritten. PR #4 remains open against `main` and was not merged.
+
+PR #5 CI before the merge: https://github.com/mahitss/TrialRelay/actions/runs/47889650198 (success).
+
+CI for merge commit `38bc081` on PR #4: push https://github.com/mahitss/TrialRelay/actions/runs/47890588938 (success) and pull request https://github.com/mahitss/TrialRelay/actions/runs/47890603605 (success).
+
+Local unit tests still do not establish real Forge identity, authorization, installation isolation, storage consistency, or bundler behavior.
 
 Live identity, installation, scheduled-trigger, and KVS experiments did not run. The Forge CLI is installed, and it is not logged in. A non-interactive session cannot complete `forge login` or the CLI's analytics prompt.
 
@@ -58,15 +68,22 @@ The server tenant key is `installation:<trusted installation id>`. It is not a s
 
 `forge whoami` and `forge lint` both exited 1 with: `Error: Prompts can not be meaningfully rendered in non-TTY environments`, after asking to opt into analytics. No manifest was parsed.
 
+## Operator checklist
+
+Run these in your own terminal. Do not paste tokens, cookies, or secrets into chat. Stop if a step would create a paid plan or target a production site. None of these steps has been completed, so none is marked passed.
+
+1. `forge login` — opens Atlassian's browser login.
+2. `forge whoami` — confirm the authenticated account.
+3. `forge --version` — record the CLI version.
+4. Create or select a development site only.
+5. In `apps/forge-app`, run `forge register` and record the generated app id. Do not publish credentials.
+6. Replace the comment-only manifest template with the registered manifest, then run `forge lint`.
+7. `forge install` into the development site only.
+8. Only then start an isolated identity and installation-context diagnostic. Do not treat a local fixture as that result.
+
 ## Official next action
 
-A person with the Atlassian developer account must run this in their own terminal, not paste tokens into chat:
-
-```text
-forge login
-```
-
-That command opens Atlassian's browser login. After it succeeds, a development app can be registered with `forge register` in `apps/forge-app`. Do not point that app at a production site. Do not invent an app id before that command returns one.
+The first unchecked step is `forge login`.
 
 ## Cost
 
