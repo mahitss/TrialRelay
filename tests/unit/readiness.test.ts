@@ -14,12 +14,12 @@ test("is not ready when the plan has no requirements", () => {
   assert.deepEqual(report.value.blockers, [{ scope: "plan", reason: "no_requirements" }]);
 });
 
-test("is ready when every mandatory requirement is satisfied or waived", () => {
+test("is ready when every mandatory requirement is satisfied", () => {
   const report = evaluateReadiness([
     requirement("training", true, "satisfied"),
-    requirement("irb-waiver", true, "waived"),
     requirement("optional-note", false, "unsatisfied"),
     requirement("optional-unknown", false, "unknown"),
+    requirement("optional-waiver", false, "waived"),
   ]);
 
   assert.equal(report.ok, true);
@@ -64,6 +64,67 @@ test("returns the same blockers regardless of input order", () => {
 
   assert.deepEqual(first, second);
   assert.equal(JSON.stringify(first), JSON.stringify(second));
+});
+
+test("fails closed when a mandatory requirement is waived", () => {
+  const onlyWaived = evaluateReadiness([requirement("training", true, "waived")]);
+  assert.equal(onlyWaived.ok, true);
+  assert.equal(onlyWaived.value.outcome, "not_ready");
+  assert.deepEqual(onlyWaived.value.blockers, [
+    { scope: "requirement", key: "training", reason: "waiver_unverified" },
+  ]);
+
+  const mixed = evaluateReadiness([
+    requirement("pharmacy", true, "satisfied"),
+    requirement("training", true, "waived"),
+  ]);
+  assert.equal(mixed.ok, true);
+  assert.equal(mixed.value.outcome, "not_ready");
+  assert.deepEqual(mixed.value.blockers, [
+    { scope: "requirement", key: "training", reason: "waiver_unverified" },
+  ]);
+});
+
+test("keeps a mandatory waiver blocked when the client supplies actor or waiver fields", () => {
+  const supplied = {
+    key: "training",
+    mandatory: true,
+    state: "waived",
+    actor: "human",
+    waiverId: "tnt_ab12cd34ef56",
+    approvedBy: "human",
+  };
+  const report = evaluateReadiness([supplied]);
+
+  assert.equal(report.ok, true);
+  assert.equal(report.value.outcome, "not_ready");
+  assert.deepEqual(report.value.blockers, [
+    { scope: "requirement", key: "training", reason: "waiver_unverified" },
+  ]);
+});
+
+test("sorts multiple unverified mandatory waivers with other blockers", () => {
+  const report = evaluateReadiness([
+    requirement("zeta", true, "waived"),
+    requirement("alpha", true, "unknown"),
+    requirement("middle", true, "waived"),
+  ]);
+
+  assert.equal(report.ok, true);
+  assert.deepEqual(report.value.blockers, [
+    { scope: "requirement", key: "alpha", reason: "unknown" },
+    { scope: "requirement", key: "middle", reason: "waiver_unverified" },
+    { scope: "requirement", key: "zeta", reason: "waiver_unverified" },
+  ]);
+});
+
+test("treats a waiver state with unexpected spelling as unrecognized", () => {
+  const report = evaluateReadiness([requirement("training", true, "Waived")]);
+  assert.equal(report.ok, true);
+  assert.equal(report.value.outcome, "not_ready");
+  assert.deepEqual(report.value.blockers, [
+    { scope: "requirement", key: "training", reason: "unrecognized_state" },
+  ]);
 });
 
 test("rejects duplicate keys, blank keys, and malformed flags", () => {

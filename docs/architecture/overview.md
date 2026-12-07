@@ -28,21 +28,21 @@ TrialRelay does not become the system of record for the trial, the protocol docu
 
 ## Domain concepts
 
-| Concept           | Meaning in M001                                                                                                   |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Tenant            | The isolation key for a customer's data. Prefix `tnt_`. Required on future records.                               |
-| Study             | A trial whose amendment work TrialRelay coordinates. Prefix `stdy_`.                                              |
-| Site              | A participating research site. Prefix `site_`.                                                                    |
-| Protocol          | A protocol version. Prefix `ptcl_`.                                                                               |
-| Amendment         | A change to a protocol version that creates site work. Prefix `amnd_`.                                            |
-| Requirement       | An obligation code on a plan, with `mandatory` and a state of `satisfied`, `unsatisfied`, `waived`, or `unknown`. |
-| Evidence record   | A single item moving `absent` → `submitted` → `accepted` or `rejected`. Rejection can return to `submitted`.      |
-| Readiness         | `ready` or `not_ready`, computed only by `evaluateReadiness`.                                                     |
-| Activation ruling | Authorized or denied, computed only by `decideActivation`.                                                        |
+| Concept           | Meaning in M001                                                                                                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tenant            | The isolation key for a customer's data. Prefix `tnt_`. Required on future records.                                                                                                                |
+| Study             | A trial whose amendment work TrialRelay coordinates. Prefix `stdy_`.                                                                                                                               |
+| Site              | A participating research site. Prefix `site_`.                                                                                                                                                     |
+| Protocol          | A protocol version. Prefix `ptcl_`.                                                                                                                                                                |
+| Amendment         | A change to a protocol version that creates site work. Prefix `amnd_`.                                                                                                                             |
+| Requirement       | An obligation code on a plan, with `mandatory` and a state of `satisfied`, `unsatisfied`, `waived`, or `unknown`. Mandatory `waived` stays blocking until a server-validated waiver record exists. |
+| Evidence record   | A single item moving `absent` → `submitted` → `accepted` or `rejected`. Rejection can return to `submitted`.                                                                                       |
+| Readiness         | `ready` or `not_ready`, computed only by `evaluateReadiness`.                                                                                                                                      |
+| Activation ruling | Authorized or denied, computed only by `decideActivation`.                                                                                                                                         |
 
 Identifier bodies are 12 to 32 lowercase letters or digits. The grammar is a local convention. It is not an Atlassian identifier format.
 
-`evaluateReadiness` and `decideActivation` do not authenticate the caller. They are policies. A Forge resolver, when it exists, must load the principal on the server and pass an actor kind that the resolver itself derived.
+`evaluateReadiness` and `decideActivation` do not authenticate the caller. They are policies. A Forge resolver, when it exists, must load the principal on the server and pass an actor kind that the resolver itself derived. Readiness ignores any actor or waiver identifier attached to an assessment. A mandatory `waived` state blocks with `waiver_unverified`.
 
 ## Data ownership
 

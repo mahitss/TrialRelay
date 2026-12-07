@@ -78,7 +78,7 @@ Do not put API tokens, Forge credentials, or real study data in the worktree.
 
 ## Testing
 
-Unit tests cover identifier validation, tenant mismatch, readiness including unknown mandatory requirements, activation rulings, evidence transitions, the Node.js major version, and the absence of Forge or I/O imports in the domain sources.
+Unit tests cover identifier validation, tenant mismatch, readiness including unknown and waived mandatory requirements, activation rulings, evidence transitions, the Node.js major version, and the absence of Forge or I/O imports in the domain sources.
 
 Integration and acceptance suites start when there is a registered app and a workflow to exercise. See [tests/README.md](tests/README.md).
 

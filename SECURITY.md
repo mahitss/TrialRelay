@@ -30,6 +30,7 @@ These boundaries are requirements. M001 implements only the pure policy fragment
 - Every future mutation is authorized on the server. User-interface checks are not the boundary. Forge resolver type definitions are a compile-time aid, not a security control. Atlassian documents that type-safe resolver definitions do not stop a caller who bypasses the type system.
 - Tenant isolation is mandatory. Forge hosted storage, when used, is partitioned by app installation. That partition is not a substitute for an explicit tenant key if more than one sponsor or study tenant can appear in the same Atlassian site. See the [threat model](docs/security/threat-model.md).
 - Unknown mandatory readiness fails closed. The pure function `evaluateReadiness` implements that rule and does not authenticate who supplied the assessment.
+- A mandatory `waived` state also fails closed. The function does not accept a client-supplied actor or waiver record as proof that the waiver was validated.
 - Evidence submission and evidence acceptance are separate operations. `applyEvidenceOperation` rejects acceptance from any state other than `submitted`.
 - AI cannot accept evidence or activate a site. `decideActivation` denies `ai` and `system` actors. The function trusts the actor kind it is given. A future resolver must derive that kind from the platform principal. A client-supplied actor field is not proof.
 - A human activation still requires readiness `ready`. Decline is a human decision and does not mark a site activated.

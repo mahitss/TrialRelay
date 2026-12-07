@@ -25,7 +25,7 @@ export type ReadinessBlocker =
   | {
       readonly scope: "requirement";
       readonly key: string;
-      readonly reason: "unsatisfied" | "unknown" | "unrecognized_state";
+      readonly reason: "unsatisfied" | "unknown" | "unrecognized_state" | "waiver_unverified";
     };
 
 export interface ReadinessReport {
@@ -43,13 +43,17 @@ interface ValidRequirement {
  * Deterministic readiness policy.
  *
  * An empty plan is not ready. A mandatory requirement blocks when it is
- * unsatisfied, explicitly unknown, or an unrecognized string. An optional
- * requirement blocks only when its state string is unrecognized, because an
- * uninterpretable value cannot be treated as harmless. Explicit unknown on an
- * optional requirement does not block.
+ * unsatisfied, explicitly unknown, waived, or an unrecognized string.
+ * `waived` is a known state, and it does not satisfy a mandatory requirement.
+ * No waiver record is accepted on this input. Extra fields such as an actor
+ * name or a waiver id are ignored. A validated waiver workflow does not exist
+ * yet, so mandatory waivers fail closed.
  *
- * This function evaluates structured input. It does not authenticate the person
- * who claimed a requirement was satisfied or waived.
+ * An optional requirement blocks only when its state string is unrecognized,
+ * because an uninterpretable value cannot be treated as harmless. Explicit
+ * unknown or waived on an optional requirement does not block.
+ *
+ * This function evaluates structured input. It does not authenticate callers.
  */
 export function evaluateReadiness(
   requirements: readonly RequirementAssessmentInput[],
@@ -124,8 +128,9 @@ function blockerFor(requirement: ValidRequirement): ReadinessBlocker | undefined
 
   switch (requirement.state) {
     case "satisfied":
-    case "waived":
       return undefined;
+    case "waived":
+      return { scope: "requirement", key: requirement.key, reason: "waiver_unverified" };
     case "unknown":
       return { scope: "requirement", key: requirement.key, reason: "unknown" };
     case "unsatisfied":
