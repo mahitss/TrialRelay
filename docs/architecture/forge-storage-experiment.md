@@ -14,9 +14,9 @@ M002's documentation comparison is unchanged and is not repeated as experimental
 - that an audit row is immutable or tamper-proof,
 - that Forge SQL transactions exist.
 
-## Local idempotency fixture
+## In-memory duplicate check
 
-`diagnoseInvocation` treats an operation id that is already in the caller-supplied set as `duplicate_operation` and sets `effectApplied` to false. That is an in-memory check. Label: VERIFIED as a unit test. It is not Forge idempotency. Label for the platform feature: NOT TESTED.
+`diagnoseInvocation` returns `duplicate_operation` when the operation id is already in the caller-supplied set. Preconditions are then not satisfied. Label: VERIFIED as a unit test of an in-memory set. KVS idempotency is not established. No business effect is stored. Label for platform storage: NOT TESTED.
 
 ## Why no engine was selected
 

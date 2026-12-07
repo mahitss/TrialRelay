@@ -14,16 +14,16 @@ Module: `apps/forge-app/src/diagnostic-authorization.ts`.
 
 Rules encoded and tested:
 
-1. Human authorization requires `invocation: "resolver"` and a trusted account id of 8 to 128 non-space characters.
-2. `invocation: "scheduled"` is always `automated_invocation`. An account id on that fixture does not grant a human action.
-3. `ClientPayload` is accepted and then discarded with `void`. Tests pass forged actor, account, tenant, and installation values.
-4. The tenant key is `installation:` plus the trusted installation id. A payload tenant never becomes that key.
-5. A record whose installation id differs from the trusted installation is `installation_mismatch`.
-6. Missing and malformed installation ids deny.
-7. A repeated operation id does not apply a second effect. The set is supplied by the caller. It is not KVS.
-8. Readiness is computed by `evaluateReadiness([])`, which is not ready. Client requirement state is not passed in. Denial paths also return `not_ready`.
+1. Fixture preconditions pass only for `invocation: "resolver"` plus an account id of 8 to 128 non-space characters and a well-formed installation id. The result field is `fixturePreconditionsSatisfied`. It does not mean a human was authenticated.
+2. `invocation: "scheduled"` is `automated_invocation`. Preconditions are not satisfied.
+3. `ClientPayload` is discarded with `void input.payload`. Forged actor, account, tenant, and installation values do not replace the fixture context.
+4. The tenant key is `installation:` plus the fixture installation id. A payload tenant never becomes that key.
+5. A record whose installation id differs from the fixture installation is `installation_mismatch`.
+6. Missing and malformed installation ids fail closed.
+7. A repeated operation id is `duplicate_operation`. The set is supplied by the test. This is not KVS behavior and no business effect is represented.
+8. Readiness is computed by `evaluateReadiness([])`, which is not ready, on every path.
 
-These tests do not prove that a Forge resolver context contains `accountId` or `installationId`. M002 documented those field names. That documentation is not relabeled as a live result.
+The returned object does not include `humanAuthorized` or `effectApplied`. These tests do not prove that a Forge resolver context contains `accountId` or `installationId`. Live Forge validation is not established.
 
 ## Sponsor versus installation versus research site
 

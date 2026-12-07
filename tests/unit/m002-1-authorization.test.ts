@@ -40,23 +40,23 @@ function diagnose(
   });
 }
 
-test("authenticated fixture allows a human diagnostic without granting readiness", () => {
+test("synthetic resolver context can satisfy fixture preconditions without authenticating anyone", () => {
   const decision = diagnose(trusted());
-  assert.equal(decision.humanAuthorized, true);
-  assert.equal(decision.reason, "trusted_human");
+  assert.equal(decision.fixturePreconditionsSatisfied, true);
+  assert.equal(decision.reason, "resolver_fixture_preconditions_satisfied");
   assert.equal(decision.trustedAccountId, account);
   assert.equal(decision.serverTenantKey, `installation:${installationA}`);
   assert.equal(decision.readiness, "not_ready");
-  assert.equal(decision.effectApplied, true);
+  assert.equal("humanAuthorized" in decision, false);
+  assert.equal("effectApplied" in decision, false);
 });
 
 test("missing principal denies a human-only action", () => {
   for (const accountId of [null, "", "   ", "short"]) {
     const decision = diagnose(trusted({ accountId }));
-    assert.equal(decision.humanAuthorized, false);
+    assert.equal(decision.fixturePreconditionsSatisfied, false);
     assert.equal(decision.reason, "missing_principal");
     assert.equal(decision.readiness, "not_ready");
-    assert.equal(decision.effectApplied, false);
   }
 });
 
@@ -67,7 +67,7 @@ test("forged client actor, account, and tenant are ignored", () => {
     tenantId: `installation:${installationA}`,
     installationId: installationA,
   });
-  assert.equal(missing.humanAuthorized, false);
+  assert.equal(missing.fixturePreconditionsSatisfied, false);
   assert.equal(missing.reason, "missing_principal");
   assert.equal(missing.trustedAccountId, null);
 
@@ -77,7 +77,7 @@ test("forged client actor, account, and tenant are ignored", () => {
     tenantId: `installation:${installationB}`,
     installationId: installationB,
   });
-  assert.equal(present.humanAuthorized, true);
+  assert.equal(present.fixturePreconditionsSatisfied, true);
   assert.equal(present.trustedAccountId, account);
   assert.equal(present.trustedInstallationId, installationA);
   assert.equal(present.serverTenantKey, `installation:${installationA}`);
@@ -88,7 +88,7 @@ test("scheduled invocation cannot receive human authorization", () => {
     actor: "human",
     accountId: account,
   });
-  assert.equal(decision.humanAuthorized, false);
+  assert.equal(decision.fixturePreconditionsSatisfied, false);
   assert.equal(decision.reason, "automated_invocation");
   assert.equal(decision.readiness, "not_ready");
 });
@@ -96,7 +96,7 @@ test("scheduled invocation cannot receive human authorization", () => {
 test("missing or invalid installation context is denied", () => {
   const missing = diagnose(trusted({ installationId: null }));
   assert.equal(missing.reason, "missing_installation");
-  assert.equal(missing.humanAuthorized, false);
+  assert.equal(missing.fixturePreconditionsSatisfied, false);
 
   const blank = diagnose(trusted({ installationId: "   " }));
   assert.equal(blank.reason, "missing_installation");
@@ -114,15 +114,16 @@ test("installation mismatch and cross-install access are denied", () => {
       recordInstallationId: installationB,
     },
   );
-  assert.equal(mismatch.humanAuthorized, false);
+  assert.equal(mismatch.fixturePreconditionsSatisfied, false);
   assert.equal(mismatch.reason, "installation_mismatch");
   assert.equal(mismatch.serverTenantKey, `installation:${installationA}`);
   assert.equal(mismatch.readiness, "not_ready");
 });
 
-test("a repeated operation does not apply a second effect", () => {
+test("a repeated operation id is rejected by the in-memory fixture", () => {
   const first = diagnose(trusted(), {}, { operationId: "op-1" });
-  assert.equal(first.effectApplied, true);
+  assert.equal(first.fixturePreconditionsSatisfied, true);
+  assert.equal(first.readiness, "not_ready");
 
   const second = diagnose(
     trusted(),
@@ -132,8 +133,8 @@ test("a repeated operation does not apply a second effect", () => {
       seen: new Set(["op-1"]),
     },
   );
-  assert.equal(second.humanAuthorized, false);
+  assert.equal(second.fixturePreconditionsSatisfied, false);
   assert.equal(second.reason, "duplicate_operation");
-  assert.equal(second.effectApplied, false);
   assert.equal(second.readiness, "not_ready");
+  assert.equal("effectApplied" in second, false);
 });
