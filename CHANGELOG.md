@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M001.1 — Review remediation
+
+- Mandatory `waived` requirements block readiness until a server-validated waiver record exists. Client-supplied actor and waiver fields are ignored.
+- CI runs on pull requests to `main`, pushes to `main`, and pushes to `feat/**`, `fix/**`, `docs/**`, and `chore/**` branches.
+
 ### M001 — Engineering foundation
 
 - Added product, architecture, security, and milestone documentation.
