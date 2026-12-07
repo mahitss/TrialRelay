@@ -6,7 +6,7 @@ export type {
   ActorKind,
 } from "./activation.ts";
 
-export { applyEvidenceOperation } from "./evidence.ts";
+export { applyEvidenceOperation, evidenceSatisfiesObligation } from "./evidence.ts";
 export type { EvidenceOperation, EvidenceState } from "./evidence.ts";
 export { evidenceOperations, evidenceStates } from "./evidence.ts";
 

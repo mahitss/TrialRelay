@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M002.3 — Forge-independent architecture
+
+- Documented the minimum domain model, evidence lifecycle, readiness invariants, and tenant boundary.
+- `evidenceSatisfiesObligation` is true only for `accepted` evidence. `draft` and `under_review` were not added to the state machine.
+
 ### M002.2 — Development environment blocked
 
 - `forge whoami` reported not logged in. `forge login` exited 1 because this session cannot show interactive prompts.
