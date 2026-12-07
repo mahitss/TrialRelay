@@ -1,9 +1,10 @@
 import { evaluateReadiness } from "@trialrelay/domain";
 
 /**
- * Experiment-only boundary between a trusted invocation context and a client payload.
- * This module does not call Forge. Tests that construct `TrustedContext` are fixtures.
- * They are not observations from an installed app.
+ * Experiment-only check of a synthetic context object.
+ * This module does not call Forge, authenticate a person, authorize a request,
+ * persist data, or apply a business effect.
+ * `fixturePreconditionsSatisfied` means the fixture's own checks passed.
  *
  * The domain readiness call receives no client input. An empty plan is not ready,
  * so this diagnostic cannot grant readiness.
@@ -35,9 +36,10 @@ export interface DiagnosticInput {
 }
 
 export interface DiagnosticDecision {
-  readonly humanAuthorized: boolean;
+  /** True only when the synthetic fixture's own checks pass. This is not authentication. */
+  readonly fixturePreconditionsSatisfied: boolean;
   readonly reason:
-    | "trusted_human"
+    | "resolver_fixture_preconditions_satisfied"
     | "missing_principal"
     | "automated_invocation"
     | "missing_installation"
@@ -48,12 +50,14 @@ export interface DiagnosticDecision {
   readonly trustedInstallationId: string | null;
   readonly serverTenantKey: string | null;
   readonly readiness: "not_ready";
-  readonly effectApplied: boolean;
 }
 
 const INSTALLATION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
 
 export function diagnoseInvocation(input: DiagnosticInput): DiagnosticDecision {
+  // The client payload is untrusted and must not influence this decision.
+  // eslint-disable-next-line @typescript-eslint/no-meaningless-void-operator -- explicit discard of the untrusted payload
+  void input.payload;
   const { trusted, recordInstallationId, operationId, seenOperationIds } = input;
   const installationId = normalizeInstallation(trusted.installationId);
   const accountId = normalizeAccount(trusted.accountId);
@@ -61,13 +65,12 @@ export function diagnoseInvocation(input: DiagnosticInput): DiagnosticDecision {
     reason: DiagnosticDecision["reason"],
     trustedInstallationId: string | null,
   ): DiagnosticDecision => ({
-    humanAuthorized: false,
+    fixturePreconditionsSatisfied: false,
     reason,
     trustedAccountId: accountId,
     trustedInstallationId,
     serverTenantKey: trustedInstallationId === null ? null : tenantKey(trustedInstallationId),
     readiness: closedReadiness(),
-    effectApplied: false,
   });
 
   if (operationId !== null && seenOperationIds.has(operationId)) {
@@ -96,13 +99,12 @@ export function diagnoseInvocation(input: DiagnosticInput): DiagnosticDecision {
   }
 
   return {
-    humanAuthorized: true,
-    reason: "trusted_human",
+    fixturePreconditionsSatisfied: true,
+    reason: "resolver_fixture_preconditions_satisfied",
     trustedAccountId: accountId,
     trustedInstallationId: installationId,
     serverTenantKey: tenantKey(installationId),
     readiness: closedReadiness(),
-    effectApplied: true,
   };
 }
 

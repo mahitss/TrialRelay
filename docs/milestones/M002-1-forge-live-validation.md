@@ -28,18 +28,18 @@ The earlier `npx --yes @forge/cli@12.11.0 --version` failure was not a tampered 
 
 ## What was tested locally
 
-`apps/forge-app/src/diagnostic-authorization.ts` is a fixture. It does not call Forge. Tests in `tests/unit/m002-1-authorization.test.ts` construct trusted context objects. Those objects are not platform observations.
+`apps/forge-app/src/diagnostic-authorization.ts` checks a synthetic context object. Fixture preconditions passed is the only success result. That is not "human authenticated", not "Forge authorized the request", and not "business effect applied". Tests construct the context. They are not platform observations. Local unit tests do not establish real Forge identity, authorization, installation isolation, storage consistency, or bundler behavior. The M002.1 verdict remains **M002.1 PARTIAL**.
 
-| Case                                                       | Local result                                                                         | Label                                    |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------- |
-| Principal present on a resolver fixture                    | Diagnostic action allowed. Readiness stays `not_ready`.                              | VERIFIED as a unit test                  |
-| Missing, blank, or short account id                        | `missing_principal`, no effect                                                       | VERIFIED as a unit test                  |
-| Payload `actor`, `accountId`, `tenantId`, `installationId` | Not read. A missing trusted account stays denied. A trusted account is not replaced. | VERIFIED as a unit test                  |
-| `invocation: "scheduled"`                                  | `automated_invocation`, even if an account id is present on the fixture              | VERIFIED as a unit test                  |
-| Null or blank installation id                              | `missing_installation`                                                               | VERIFIED as a unit test                  |
-| Installation id that fails the token grammar               | `invalid_installation`                                                               | VERIFIED as a unit test                  |
-| Record bound to a different installation                   | `installation_mismatch`. Server tenant key stays on the trusted installation.        | VERIFIED as a unit test                  |
-| Repeated operation id                                      | Second call applies no effect                                                        | VERIFIED as an in-memory set, not as KVS |
+| Case                                                       | Local result                                                                                                                  | Label                   |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Principal present on a resolver fixture                    | Fixture preconditions passed. Readiness stays `not_ready`. A person was not authenticated and no business effect was applied. | VERIFIED as a unit test |
+| Missing, blank, or short account id                        | `missing_principal`. Preconditions not satisfied.                                                                             | VERIFIED as a unit test |
+| Payload `actor`, `accountId`, `tenantId`, `installationId` | Discarded with `void`. They do not replace the fixture context.                                                               | VERIFIED as a unit test |
+| `invocation: "scheduled"`                                  | `automated_invocation`. Preconditions not satisfied.                                                                          | VERIFIED as a unit test |
+| Null or blank installation id                              | `missing_installation`                                                                                                        | VERIFIED as a unit test |
+| Installation id that fails the token grammar               | `invalid_installation`                                                                                                        | VERIFIED as a unit test |
+| Record bound to a different installation                   | `installation_mismatch`. The fixture tenant key stays on the trusted installation id.                                         | VERIFIED as a unit test |
+| Repeated operation id                                      | `duplicate_operation`. The in-memory set rejects the second call. This is not KVS behavior.                                   | VERIFIED as a unit test |
 
 The server tenant key is `installation:<trusted installation id>`. It is not a sponsor id and not a research-site id. One Forge installation can still hold multiple sponsors. This function does not isolate sponsors inside an installation. ASSUMPTION from M002, not a live test.
 
@@ -74,4 +74,4 @@ That command opens Atlassian's browser login. After it succeeds, a development a
 
 ## Recommendation
 
-Do not build product resolvers on this boundary until a development installation has shown a real principal, a real installation id, and one KVS transaction. The local fixture is a specification of the deny rules, not evidence that Forge supplies those fields.
+Do not build product resolvers on this boundary until a development installation has shown a real principal, a real installation id, and one storage transaction. Live Forge validation is not established. The local fixture only records whether its own preconditions passed.
