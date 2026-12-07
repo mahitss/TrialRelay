@@ -38,7 +38,7 @@ Every pull request uses the repository template:
 - Test evidence with the commands that were run.
 - Known limitations.
 
-A pull request needs a green CI run before review is requested. CI installs dependencies with `pnpm install --frozen-lockfile`, then runs format check, lint, typecheck, unit tests, the secret scan, and the TypeScript build. Workflow permissions are `contents: read`. Do not add deployment jobs or repository secrets for routine verification.
+A pull request needs a green CI run before review is requested. CI runs for pull requests targeting `main`, for pushes to `main`, and for pushes to `feat/**`, `fix/**`, `docs/**`, and `chore/**` branches. It installs dependencies with `pnpm install --frozen-lockfile`, then runs format check, lint, typecheck, unit tests, the secret scan, and the TypeScript build. Workflow permissions are `contents: read`. Do not add deployment jobs or repository secrets for routine verification.
 
 Describe behavior you verified. Do not report a platform guarantee, a compliance certification, or a passing test that you did not run.
 

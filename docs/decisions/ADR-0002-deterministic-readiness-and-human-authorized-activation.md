@@ -1,7 +1,7 @@
 # ADR-0002: Deterministic readiness and human-authorized activation
 
-- Status: Accepted for M001 implementation. Pending Principal Architect review of the milestone.
-- Date: 2026-12-06
+- Status: Amended by M001.1. Pending Principal Architect review of the remediation.
+- Date: 2026-12-06. Waiver rule amended 2026-12-07.
 
 ## Context
 
@@ -18,7 +18,7 @@ Readiness:
 - A mandatory requirement in state `unknown` or `unsatisfied` blocks.
 - Any state string outside `satisfied`, `unsatisfied`, `waived`, and `unknown` blocks, including on an optional requirement.
 - Explicit `unknown` on an optional requirement does not block.
-- `waived` does not block. Recording a waiver is a human action that a later API must authorize. The pure function does not check that authorization.
+- `waived` is a recognized state. On a mandatory requirement it blocks with `waiver_unverified`. The readiness function accepts no waiver record, actor, or approver field. Until a separate waiver workflow can validate a record on the server, mandatory waivers fail closed. An optional `waived` requirement does not block, because that item was not mandatory.
 - Blocker order is sorted so the same plan always produces the same report.
 
 Activation:
@@ -44,12 +44,16 @@ The policies return structured failures. They do not consult a model, a clock, o
 | One operation that submits and accepts evidence     | It removes the reviewer from the path.                                                                                                                                                               |
 | Allow AI to activate when a human configured a rule | The product rule is that a human authorizes the activation decision. Unattended activation is out of scope.                                                                                          |
 | Throw on every invalid activation input             | Callers can forget to catch. Denial is the fail-closed result for activation. Evidence and identifiers still return a `Result` error rather than a partial write, because there is nothing to write. |
+| Treat client-supplied `waived` as satisfied         | M001 did this. A caller can set the state without a validated waiver record. M001.1 blocks mandatory waivers instead.                                                                                |
+| Accept a client `actor` or waiver id as provenance  | That would be a fake authorization layer. The domain function cannot see the platform principal.                                                                                                     |
 
 ## Consequences
 
 - Future resolvers must call these functions instead of setting status fields directly.
 - Actor kind has to be derived server-side. The policy module cannot see the Atlassian principal.
-- Waiver, idempotency, and audit storage are still required before the policies are safe in a multi-user deployment. They are not part of this decision's implementation.
+- A future waiver workflow must store a server-validated waiver record separately from the requirement state. Readiness may treat a mandatory waiver as cleared only after that workflow exists and passes the record in through a trusted server path. Client payloads cannot do that.
+- Idempotency and audit storage are still required before the policies are safe in a multi-user deployment. They are not part of this decision's implementation.
+- `decideActivation` still receives an actor kind from its caller. That value is not proof of identity, and it cannot clear a waiver.
 
 ## Unverified assumptions
 

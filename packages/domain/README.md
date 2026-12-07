@@ -4,7 +4,7 @@ Pure functions for the M001 domain foundation:
 
 - Opaque identifiers for a tenant, study, site, protocol, and amendment.
 - Tenant equality check.
-- Deterministic readiness evaluation that fails closed.
+- Deterministic readiness evaluation that fails closed, including mandatory waivers with no validated waiver record.
 - Separate evidence submission, acceptance, and rejection transitions.
 - Human-only activation rulings.
 

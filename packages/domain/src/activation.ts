@@ -33,7 +33,8 @@ export interface ActivationRuling {
  *
  * Passing actor `human` is not authentication. A future Forge resolver must
  * derive the actor kind from the platform principal. Client-supplied actor
- * fields are untrusted.
+ * fields are untrusted. This function does not validate waivers and must not
+ * be used to clear a mandatory requirement.
  */
 export function decideActivation(request: ActivationRequest): ActivationRuling {
   if (

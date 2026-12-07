@@ -18,7 +18,7 @@ Abuse: a site is marked activated by someone who is not the activation authority
 
 M001 exposure: `decideActivation` returns `human_activation` only for actor `human`, decision `activate`, and readiness `ready`. It returns `non_human_actor` for `ai` and `system`. It denies unrecognized input.
 
-Gap: the function believes the actor kind it receives. There is no resolver, no Atlassian principal check, and no session. A unit test that passes `actor: "human"` is proving the policy, not an identity boundary.
+Gap: the function believes the actor kind it receives. There is no resolver, no Atlassian principal check, and no session. A unit test that passes `actor: "human"` is proving the policy, not an identity boundary. That actor value cannot clear a mandatory waiver. `evaluateReadiness` blocks mandatory `waived` with `waiver_unverified` and ignores extra client fields.
 
 Required control: the future resolver derives the principal with Forge APIs, maps that principal to a role on the server, and ignores any actor field in the client payload. Activation is a distinct operation from readiness evaluation.
 
