@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M002.2 — Development environment blocked
+
+- `forge whoami` reported not logged in. `forge login` exited 1 because this session cannot show interactive prompts.
+- No app was registered and no live resolver or packaging check was run.
+
 ### M002.1 — Forge live validation, partial
 
 - Installed the Forge CLI from the public npm registry. Live login, lint, storage, and packaging were not run.
