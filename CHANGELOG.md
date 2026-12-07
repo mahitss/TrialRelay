@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### M002 — Forge feasibility
+
+- Documented runtime, identity, tenant, storage, host, and cost findings from Atlassian documentation retrieved on 2026-12-07.
+- Recorded local experiments for domain import and the non-deployable manifest. No app was registered.
+- Deferred the host product and the storage engine.
+
 ### M001.1 — Review remediation
 
 - Mandatory `waived` requirements block readiness until a server-validated waiver record exists. Client-supplied actor and waiver fields are ignored.

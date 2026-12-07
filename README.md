@@ -84,6 +84,8 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
+M001 and M001.1 are on `main`. M002 is a Forge feasibility investigation, not a product increment. The recommendation and its limits are in [docs/milestones/M002-forge-feasibility.md](docs/milestones/M002-forge-feasibility.md).
+
 M001 is the engineering foundation.
 
 Implemented:
