@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M002.4 — Authorization and evidence concurrency contracts
+
+- Added a policy check for a server-supplied command context. The success result is `policy_allowed`, not authentication.
+- Added a versioned evidence decision and an audit-event value. Neither one locks storage or builds a hash chain.
+
 ### M002.3 — Forge-independent architecture
 
 - Documented the minimum domain model, evidence lifecycle, readiness invariants, and tenant boundary.
