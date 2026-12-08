@@ -11,6 +11,13 @@ The operational core needs a tenant-scoped store, optimistic versions, idempoten
 
 Use an in-process transactional store. Tests use memory. A JSON file adapter writes a versioned envelope only after the in-memory transaction succeeds. Both run one transaction at a time in a single process. A command that presents a stale version conflicts. A thrown error restores the previous memory state and does not keep the idempotency record.
 
+M003.2 file rules, which M003.1 did not have:
+
+- Schema version 1 and validator version 1. An unsupported schema or validator version throws.
+- `validateOperationalState` checks every collection, field, identifier, enum, relationship, duplicate id, natural key, and sequence. It rebuilds the state from those checks.
+- `operationalMigrations` is empty. `migrateOperationalFile` can apply a future migration, then validate, then replace the file. A failure leaves the original bytes in place. A success also writes a `.bak` copy of the original. That backup is not crash-durable.
+- Collection limits are in `OPERATIONAL_LIMITS`. A local timing check of 10, 100, and 500 studies measured 0.2 ms, 0.6 ms, and 4.0 ms on the development machine. That is not a production capacity claim.
+
 M003.1 file rules:
 
 - A missing file starts as an empty database.

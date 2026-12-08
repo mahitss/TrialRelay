@@ -1,12 +1,11 @@
 import { applyEvidenceOperation, type EvidenceOperation, type EvidenceState } from "./evidence.ts";
+import { isIdempotencyKey } from "./identifiers.ts";
 import { err, ok, type Result } from "./result.ts";
 
 /**
  * Describes the result a future storage adapter must commit atomically.
  * Calling this function twice does not prove that two writers were serialized.
  */
-
-const KEY_PATTERN = /^[a-z0-9][a-z0-9_:-]{7,63}$/;
 
 export interface VersionedEvidenceCommand {
   readonly currentState: EvidenceState;
@@ -47,7 +46,7 @@ export function decideVersionedEvidenceCommand(
   if (!Number.isInteger(command.expectedVersion) || command.expectedVersion < 0) {
     return err("invalid_version", "The expected evidence version must be a non-negative integer.");
   }
-  if (!KEY_PATTERN.test(command.idempotencyKey)) {
+  if (!isIdempotencyKey(command.idempotencyKey)) {
     return err("invalid_idempotency_key", "The idempotency key must be a synthetic token.");
   }
 

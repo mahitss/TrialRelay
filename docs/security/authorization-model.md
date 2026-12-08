@@ -30,6 +30,10 @@ A null context is `missing_trusted_context`. A successful result is `policy_allo
 
 Every mutating permission is refused for `ai` and `system` even if it is listed on the context. `permissionsForRole` returns null for an unrecognized role. An unrecognized permission is `insufficient_permission`.
 
+## Request boundary
+
+M003.2 checks each public command's fields before opening a transaction. Unknown properties are rejected, including `tenantId`, `actorId`, `actorType`, and `permissions`. A malformed request returns `invalid_input` and does not write an audit row. `createLocalTestExecutionContext` remains the only local fixture and is not a public conversion of a client actor.
+
 ## Command order in the local service
 
 M003.1 checks a mutating command in this order:

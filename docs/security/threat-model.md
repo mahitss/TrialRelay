@@ -40,6 +40,8 @@ M003 stored a tenant-scoped key and could return the previous entity before the 
 
 M003.1 control, local only: the service authorizes first. The key then has to match the tenant, actor, command, and canonical request fingerprint. A different command or payload returns `idempotency_key_reused` and no entity. A different tenant has a separate key namespace. A thrown error, including an audit failure or a failed JSON write, leaves no new idempotency record. This has not been verified on Forge.
 
+M003.2 adds a second check: a file is not loaded unless every record, relationship, and sequence passes the state validator, and a command body is not executed unless its fields match the request grammar. M003.1 did not deeply validate nested records.
+
 ## External API failures
 
 Abuse: a failed or partial call to Jira, Forge storage, or a future sponsor system is treated as success, or a retry duplicates the business effect.

@@ -83,6 +83,7 @@ export interface ActivationRecord {
   readonly actorId: string;
   readonly reasonCode: string;
   readonly version: number;
+  readonly createdAt: string;
 }
 
 export interface IdempotencyRecord {
