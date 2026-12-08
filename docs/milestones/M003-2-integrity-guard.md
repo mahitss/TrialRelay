@@ -1,6 +1,6 @@
 # M003.2 — Integrity guard
 
-Status: Implemented locally. Not merged by the implementation agent. Not deployed. Not verified on Forge.
+Status: Merged as pull request #13, commit `2cb1ec2b8c470c7a8f22b8a849d3890dce67e8ad`. Not deployed. Not verified on Forge.
 
 Base: `main` at `43a48a7a092b4ebf401e96d7bc920170712515be` (M003.1, pull request #12).
 

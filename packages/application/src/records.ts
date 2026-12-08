@@ -1,5 +1,7 @@
 import type { AuditEvent, EvidenceState } from "@trialrelay/domain";
 
+import { emptyAuditIntegrity, type AuditIntegrity } from "./audit-integrity.ts";
+
 export interface StudyRecord {
   readonly id: string;
   readonly tenantId: string;
@@ -109,6 +111,7 @@ export interface OperationalState {
   evidence: EvidenceRecord[];
   activations: ActivationRecord[];
   audits: AuditEvent[];
+  auditIntegrity: AuditIntegrity;
   idempotency: IdempotencyRecord[];
 }
 
@@ -124,6 +127,7 @@ export function emptyOperationalState(): OperationalState {
     evidence: [],
     activations: [],
     audits: [],
+    auditIntegrity: emptyAuditIntegrity(),
     idempotency: [],
   };
 }

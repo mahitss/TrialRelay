@@ -84,7 +84,9 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
-M003.2 checks persisted records and incoming requests before they become trusted state. See [docs/milestones/M003-2-integrity-guard.md](docs/milestones/M003-2-integrity-guard.md) and [docs/architecture/persistence-format.md](docs/architecture/persistence-format.md). M003.1 validated the outer JSON shape only.
+M003.3 plans migrations before they run, replaces JSON files only after the temporary copy validates, and checks a local SHA-256 audit chain on load. See [docs/milestones/M003-3-persistence-integrity.md](docs/milestones/M003-3-persistence-integrity.md). The chain is not tamper-proof against someone who rewrites the whole file.
+
+M003.2 checks persisted records and incoming requests before they become trusted state. It is merged as pull request #13, commit `2cb1ec2b8c470c7a8f22b8a849d3890dce67e8ad`. See [docs/milestones/M003-2-integrity-guard.md](docs/milestones/M003-2-integrity-guard.md) and [docs/architecture/persistence-format.md](docs/architecture/persistence-format.md). M003.1 validated the outer JSON shape only.
 
 M003.1 hardens that local core. Authorization runs before idempotency replay, keys are bound to the command and a canonical request fingerprint, audit timestamps come from an injected clock, and a corrupt JSON file is rejected instead of being treated as an empty database. See [docs/milestones/M003-1-security-consistency-hardening.md](docs/milestones/M003-1-security-consistency-hardening.md).
 

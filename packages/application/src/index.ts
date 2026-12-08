@@ -14,7 +14,16 @@ export type {
 export { createLocalTestExecutionContext } from "./context.ts";
 export type { TrustedExecutionContext } from "./context.ts";
 export { OperationalError } from "./errors.ts";
+export {
+  emptyAuditIntegrity,
+  extendAuditChain,
+  hashAuditEvent,
+  verifyAuditChain,
+} from "./audit-integrity.ts";
+export type { AuditIntegrity, AuditLink } from "./audit-integrity.ts";
 export { fingerprint } from "./fingerprint.ts";
+export { planMigrations } from "./migration-plan.ts";
+export type { MigrationPlan, OperationalMigration } from "./migration-plan.ts";
 export { OperationalService, systemClock } from "./operational-service.ts";
 export { OPERATIONAL_LIMITS, validateOperationalState } from "./state-validation.ts";
 export type { StateValidationIssue } from "./state-validation.ts";

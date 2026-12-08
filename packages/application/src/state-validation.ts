@@ -14,6 +14,7 @@ import {
   type AuditEvent,
 } from "@trialrelay/domain";
 
+import { emptyAuditIntegrity, verifyAuditChain, type AuditIntegrity } from "./audit-integrity.ts";
 import { isCanonicalFingerprint } from "./fingerprint.ts";
 import type {
   ActivationRecord,
@@ -116,6 +117,7 @@ export function validateOperationalState(input: unknown): StateValidation {
     "evidence",
     "activations",
     "audits",
+    "auditIntegrity",
     "idempotency",
   ];
   for (const key of keys) {
@@ -132,6 +134,7 @@ export function validateOperationalState(input: unknown): StateValidation {
   const evidence = readEvidence(input["evidence"], fail);
   const activations = readActivations(input["activations"], fail);
   const audits = readAudits(input["audits"], fail);
+  const auditIntegrity = readAuditIntegrity(input["auditIntegrity"], audits, fail);
   const idempotency = readIdempotency(input["idempotency"], fail);
   const sequences = readSequences(input["sequences"], fail);
   relate(
@@ -167,6 +170,7 @@ export function validateOperationalState(input: unknown): StateValidation {
       evidence,
       activations,
       audits,
+      auditIntegrity,
       idempotency,
     },
   };
@@ -431,6 +435,65 @@ type IssueWriter = (
   path: string,
   message: string,
 ) => void;
+
+function readAuditIntegrity(
+  value: unknown,
+  audits: readonly AuditEvent[],
+  fail: IssueWriter,
+): AuditIntegrity {
+  if (!isRecord(value) || !exactKeys(value, ["algorithm", "genesis", "entries"])) {
+    fail(
+      "invalid_field",
+      "auditIntegrity",
+      null,
+      "auditIntegrity",
+      "Audit integrity is incomplete.",
+    );
+    return emptyAuditIntegrity();
+  }
+  if (
+    value["algorithm"] !== "sha256" ||
+    typeof value["genesis"] !== "string" ||
+    !Array.isArray(value["entries"])
+  ) {
+    fail(
+      "invalid_field",
+      "auditIntegrity",
+      null,
+      "auditIntegrity",
+      "Audit integrity fields are not valid.",
+    );
+    return emptyAuditIntegrity();
+  }
+  const entries: AuditIntegrity["entries"] = [];
+  for (const entry of value["entries"]) {
+    if (
+      !isRecord(entry) ||
+      !exactKeys(entry, ["eventId", "previousHash", "hash"]) ||
+      typeof entry["eventId"] !== "string" ||
+      typeof entry["previousHash"] !== "string" ||
+      typeof entry["hash"] !== "string"
+    ) {
+      fail("invalid_field", "auditIntegrity", null, "entries", "An audit link is not valid.");
+      return emptyAuditIntegrity();
+    }
+    entries.push({
+      eventId: entry["eventId"],
+      previousHash: entry["previousHash"],
+      hash: entry["hash"],
+    });
+  }
+  const integrity: AuditIntegrity = {
+    algorithm: "sha256",
+    genesis: value["genesis"],
+    entries,
+  };
+  const problem = verifyAuditChain(audits, integrity);
+  if (problem !== null) {
+    fail(problem.code, "auditIntegrity", null, "entries", problem.message);
+  }
+  return integrity;
+}
 
 function readSequences(value: unknown, fail: IssueWriter): Record<string, number> {
   if (!isRecord(value)) {

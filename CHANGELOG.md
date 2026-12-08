@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### M003.3 — Persistence integrity
+
+- Migration steps are planned before they run. The plan rejects backward edges, duplicate transitions, gaps, cycles, overshoot, and unused entries. No historical migration is registered.
+- JSON replacement writes a temporary file, validates it, and on Windows parks the original before rename because rename does not replace an existing file. A failed step restores the original. A backup is not overwritten.
+- Audit events carry a local SHA-256 chain computed inside the transaction. It detects edits relative to the genesis hash. It is not tamper-proof if the whole file is rewritten.
+
 ### M003.2 — Integrity guard
 
 - The JSON loader now validates every persisted record, identifier, relationship, natural key, and sequence. A corrupt file is rejected and left in place.

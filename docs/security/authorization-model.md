@@ -44,7 +44,7 @@ M003.1 checks a mutating command in this order:
 4. The idempotency record is compared. Only the same actor, command, and request fingerprint returns the previous result.
 5. Otherwise the mutation runs, and the business change, idempotency record, and audit event commit together.
 
-A caller who lacks the permission receives `insufficient_permission` whether or not the key already exists. The response does not include the previous entity.
+A caller who lacks the permission receives `insufficient_permission` whether or not the key already exists. The response does not include the previous entity. If the persistence callback throws, the memory transaction rolls back and the command does not return `applied`, so the idempotency key is not consumed.
 
 Every mutating permission is refused for `ai` and `system`. `createLocalTestExecutionContext` copies a fixture. It does not authenticate anyone.
 
