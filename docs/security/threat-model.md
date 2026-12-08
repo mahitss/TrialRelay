@@ -44,6 +44,8 @@ M003.2 adds a second check: a file is not loaded unless every record, relationsh
 
 M003.3 adds a local audit hash chain and refuses to replace a JSON file until the temporary copy validates. A failed write does not return a successful command. The chain does not protect a file that is replaced wholesale.
 
+M003.4 keeps the previous file until the installed destination has been validated and marked. A valid chain does not choose which copy is authoritative. There is still no `fsync`.
+
 ## External API failures
 
 Abuse: a failed or partial call to Jira, Forge storage, or a future sponsor system is treated as success, or a retry duplicates the business effect.

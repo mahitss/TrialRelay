@@ -14,7 +14,7 @@ Schema version 1 is the only supported version. Validator version 1 is the deep 
 
 `migrateOperationalFile` plans, runs the steps, deep-validates, serializes, and validates the serialized bytes before it writes. It writes `.bak` only when that path is absent. A failure leaves the original bytes.
 
-Ordinary saves use the same temporary-file check. On Windows, Node's `rename` does not replace an existing file, so the adapter moves the original to `.holding` and moves it back if the new name or the cleanup fails. Open loads a valid original. It deletes an invalid temporary file. It does not choose between two valid but different copies. `restoreFromBackup` copies a valid backup only when the original is missing or invalid and no other valid candidate is present.
+Ordinary saves use the same temporary-file check. On Windows, Node's `rename` does not replace an existing file. The adapter therefore renames the original to `.holding`, renames the temporary file into place, reads that destination back, and validates it. Only then does it write a `.commit` marker containing the SHA-256 of those bytes. That marker is the commit point. `.holding` is deleted after the marker. If that deletion fails, the new file stays authoritative and the command throws `persistence_committed_cleanup_failed` instead of returning `applied`. The next open deletes `.holding` only when the marker matches the destination. A valid chain does not decide which file is authoritative. `restoreFromBackup` copies a valid backup only when the original is missing or invalid and no other valid candidate is present. There is no `fsync`.
 
 ## State checks
 

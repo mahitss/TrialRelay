@@ -1,6 +1,6 @@
 # M003.3 — Persistence integrity
 
-Status: Implemented on `feat/m003-3-persistence-integrity`. Not merged by the implementation agent. Not deployed. Not verified on Forge.
+Status: Merged as pull request #14, commit `813eaabf09affaf38e7ef406143c67c9ba1ecd52`. Not deployed. Not verified on Forge.
 
 Base: `main` at `2cb1ec2b8c470c7a8f22b8a849d3890dce67e8ad` (M003.2, pull request #13, merged). CI on that main commit succeeded in run `48113865555`.
 

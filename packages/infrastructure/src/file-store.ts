@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -79,6 +79,14 @@ export function memoryFileStore(initial: Record<string, Buffer> = {}): FileStore
   };
 }
 
+/** Thrown only after the new destination has been validated. The new bytes stay authoritative. */
+export class PersistenceCommittedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PersistenceCommittedError";
+  }
+}
+
 export type PersistenceDiagnosis =
   | { readonly action: "initialize" }
   | { readonly action: "load"; readonly raw: string }
@@ -89,14 +97,55 @@ export function diagnosePersistence(
   store: FileStore,
   validate: RawValidator,
 ): PersistenceDiagnosis {
+  let names: string[];
+  try {
+    names = store.list(path.dirname(filePath));
+  } catch {
+    return blocked(
+      "list_failed",
+      "The directory listing failed, so candidates could not be compared.",
+    );
+  }
+  const temps = names
+    .filter((name) => name.startsWith(`${path.basename(filePath)}.`) && name.endsWith(".tmp"))
+    .map((name) => path.join(path.dirname(filePath), name));
   const original = inspect(store, filePath, validate);
   const backup = inspect(store, backupPath(filePath), validate);
   const holding = inspect(store, holdingPath(filePath), validate);
-  const temps = temporaryPaths(filePath, store).map((candidate) => ({
+  const restore = inspect(store, restorePath(filePath), validate);
+  const tempBodies = temps.map((candidate) => ({
     path: candidate,
     body: inspect(store, candidate, validate),
   }));
-  const validTemp = temps.find((candidate) => candidate.body.valid);
+  const validTemps = tempBodies.filter((candidate) => candidate.body.valid);
+  if (validTemps.length > 1) {
+    return blocked("multiple_candidates", "More than one valid temporary file is present.");
+  }
+  const validTemp = validTemps[0];
+  const committed =
+    original.valid && original.raw !== undefined && markerMatches(store, filePath, original.raw);
+  if (committed && original.raw !== undefined) {
+    const leftovers = [
+      ...temps.map((candidate) => candidate),
+      holdingPath(filePath),
+      restorePath(filePath),
+    ].filter((candidate) => store.exists(candidate));
+    for (const candidate of leftovers) {
+      try {
+        store.remove(candidate);
+      } catch {
+        return blocked("cleanup_failed", "A committed file remains beside a leftover candidate.");
+      }
+    }
+    try {
+      if (store.exists(commitPath(filePath))) {
+        store.remove(commitPath(filePath));
+      }
+    } catch {
+      return blocked("cleanup_failed", "The commit marker could not be removed.");
+    }
+    return { action: "load", raw: original.raw };
+  }
   if (original.valid && original.raw !== undefined) {
     if (backup.present && backup.valid && backup.raw !== original.raw) {
       return blocked("backup_mismatch", "The backup and the original are both valid and differ.");
@@ -104,23 +153,57 @@ export function diagnosePersistence(
     if (backup.present && !backup.valid) {
       return blocked("corrupt_backup", "A backup exists and does not validate.");
     }
-    if (holding.present) {
-      return blocked("recovery_conflict", "A holding file remains beside a valid original.");
+    if (holding.present && holding.valid && holding.raw !== original.raw) {
+      return blocked(
+        "uncommitted_conflict",
+        "A holding file differs from an uncommitted original.",
+      );
+    }
+    if (holding.present && !holding.valid) {
+      return blocked("corrupt_holding", "A holding file exists and does not validate.");
     }
     if (validTemp !== undefined && validTemp.body.raw !== original.raw) {
       return blocked("recovery_conflict", "A valid temporary file differs from the original.");
     }
-    for (const candidate of temps) {
-      store.remove(candidate.path);
+    if (restore.present && restore.valid && restore.raw !== original.raw) {
+      return blocked(
+        "abandoned_restore",
+        "An uncommitted restore candidate differs from the original.",
+      );
+    }
+    if (restore.present && !restore.valid) {
+      return blocked("abandoned_restore", "An uncommitted restore candidate does not validate.");
+    }
+    for (const candidate of [...temps, holdingPath(filePath), restorePath(filePath)]) {
+      if (!store.exists(candidate)) {
+        continue;
+      }
+      try {
+        store.remove(candidate);
+      } catch {
+        return blocked("cleanup_failed", "An invalid leftover file could not be removed.");
+      }
     }
     return { action: "load", raw: original.raw };
   }
-  if (!original.present && holding.valid && holding.raw !== undefined && validTemp === undefined) {
+  if (
+    !original.present &&
+    holding.valid &&
+    holding.raw !== undefined &&
+    validTemp === undefined &&
+    !restore.present
+  ) {
     store.rename(holdingPath(filePath), filePath);
     return { action: "load", raw: holding.raw };
   }
-  if (!original.present && !backup.present && (validTemp !== undefined || holding.present)) {
-    return blocked("temp_candidate", "A temporary file exists without an original database.");
+  if (!original.present && validTemp !== undefined) {
+    return blocked("temp_candidate", "A temporary file exists and has not been committed.");
+  }
+  if (!original.present && (holding.present || restore.present)) {
+    return blocked(
+      "abandoned_restore",
+      "A recovery candidate exists without a committed original.",
+    );
   }
   if (!original.present && backup.valid) {
     return blocked(
@@ -128,20 +211,39 @@ export function diagnosePersistence(
       "The original is missing and a valid backup was not restored.",
     );
   }
-  if (original.present && !original.valid && backup.valid) {
+  if (
+    original.present &&
+    !original.valid &&
+    backup.valid &&
+    validTemp === undefined &&
+    !holding.present &&
+    !restore.present
+  ) {
     return blocked(
       "backup_available",
       "The original is corrupt and a valid backup was not restored.",
     );
   }
-  if (original.present && !original.valid) {
-    if (validTemp !== undefined || holding.present) {
-      return blocked("recovery_conflict", "A candidate file exists beside a corrupt original.");
-    }
+  if (
+    original.present &&
+    !original.valid &&
+    validTemp === undefined &&
+    !holding.present &&
+    !restore.present &&
+    !backup.present
+  ) {
     validate(store.read(filePath).toString("utf8"));
+  }
+  if (original.present && !original.valid) {
     return blocked("corrupt_original", "The original file is corrupt.");
   }
-  if (!original.present && !backup.present) {
+  if (
+    !original.present &&
+    !backup.present &&
+    !holding.present &&
+    !restore.present &&
+    validTemps.length === 0
+  ) {
     return { action: "initialize" };
   }
   return blocked("unrecoverable", "No authoritative database copy could be selected.");
@@ -165,7 +267,13 @@ export function commitOperationalFile(
     reread = store.read(temporary).toString("utf8");
     validate(reread);
   } catch (error) {
-    removeQuietly(store, temporary);
+    try {
+      if (store.exists(temporary)) {
+        store.remove(temporary);
+      }
+    } catch {
+      throw new Error("persistence_temp_cleanup_failed", { cause: error });
+    }
     throw new Error("persistence_temp_invalid", { cause: error });
   }
   if (options.backup) {
@@ -183,6 +291,12 @@ export function commitOperationalFile(
   try {
     replaceDestination(store, temporary, filePath, validate);
   } catch (error) {
+    if (
+      error instanceof PersistenceCommittedError ||
+      (error instanceof Error && error.message === "holding_exists")
+    ) {
+      throw error;
+    }
     throw new Error("persistence_replace_failed", { cause: error });
   }
 }
@@ -203,7 +317,12 @@ export function restoreFromBackup(
   const temps = temporaryPaths(filePath, store).filter(
     (candidate) => inspect(store, candidate, validate).valid,
   );
-  if (temps.length > 0 || inspect(store, holdingPath(filePath), validate).present) {
+  if (
+    temps.length > 0 ||
+    inspect(store, holdingPath(filePath), validate).present ||
+    inspect(store, restorePath(filePath), validate).present ||
+    store.exists(commitPath(filePath))
+  ) {
     throw new Error("persistence_recovery:recovery_conflict");
   }
   store.write(filePath, Buffer.from(backup.raw, "utf8"));
@@ -216,40 +335,69 @@ function replaceDestination(
   filePath: string,
   validate: RawValidator,
 ): void {
+  const holding = holdingPath(filePath);
+  if (store.exists(commitPath(filePath)) && store.exists(filePath)) {
+    const current = store.read(filePath).toString("utf8");
+    if (markerMatches(store, filePath, current)) {
+      try {
+        if (store.exists(holding)) {
+          store.remove(holding);
+        }
+        store.remove(commitPath(filePath));
+      } catch {
+        throw new PersistenceCommittedError("persistence_committed_cleanup_failed");
+      }
+    } else {
+      throw new Error("holding_exists");
+    }
+  }
+  if (store.exists(holding) || store.exists(restorePath(filePath))) {
+    throw new Error("holding_exists");
+  }
   if (!store.exists(filePath)) {
     store.rename(temporary, filePath);
-    validate(store.read(filePath).toString("utf8"));
+    const installed = store.read(filePath);
+    validate(installed.toString("utf8"));
     return;
-  }
-  const holding = holdingPath(filePath);
-  if (store.exists(holding)) {
-    throw new Error("holding_exists");
   }
   store.rename(filePath, holding);
   try {
     store.rename(temporary, filePath);
   } catch (error) {
-    try {
-      store.rename(holding, filePath);
-    } catch {
-      throw new Error("persistence_irrecoverable", { cause: error });
-    }
+    store.rename(holding, filePath);
+    throw error;
+  }
+  let installed: Buffer;
+  try {
+    installed = store.read(filePath);
+    validate(installed.toString("utf8"));
+  } catch (error) {
+    rollbackUncommitted(store, filePath, holding);
+    throw error;
+  }
+  try {
+    store.write(commitPath(filePath), Buffer.from(sha256(installed), "utf8"));
+  } catch (error) {
+    rollbackUncommitted(store, filePath, holding);
     throw error;
   }
   try {
     store.remove(holding);
-  } catch (error) {
-    restoreHolding(store, filePath, holding);
-    throw new Error("persistence_cleanup_failed", { cause: error });
+    store.remove(commitPath(filePath));
+  } catch {
+    throw new PersistenceCommittedError("persistence_committed_cleanup_failed");
   }
-  validate(store.read(filePath).toString("utf8"));
 }
 
-function restoreHolding(store: FileStore, filePath: string, holding: string): void {
-  const parked = `${filePath}.restore`;
-  store.rename(filePath, parked);
+function rollbackUncommitted(store: FileStore, filePath: string, holding: string): void {
+  const restore = restorePath(filePath);
+  store.rename(filePath, restore);
   store.rename(holding, filePath);
-  store.remove(parked);
+  try {
+    store.remove(restore);
+  } catch {
+    // The original is back. The uncommitted candidate remains for recovery.
+  }
 }
 
 function inspect(
@@ -289,6 +437,29 @@ function backupPath(filePath: string): string {
 
 function holdingPath(filePath: string): string {
   return `${filePath}.holding`;
+}
+
+function restorePath(filePath: string): string {
+  return `${filePath}.restore`;
+}
+
+function commitPath(filePath: string): string {
+  return `${filePath}.commit`;
+}
+
+function sha256(value: Buffer | string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function markerMatches(store: FileStore, filePath: string, raw: string): boolean {
+  if (!store.exists(commitPath(filePath))) {
+    return false;
+  }
+  try {
+    return store.read(commitPath(filePath)).toString("utf8") === sha256(Buffer.from(raw, "utf8"));
+  } catch {
+    return false;
+  }
 }
 
 function removeQuietly(store: FileStore, filePath: string): void {

@@ -137,7 +137,7 @@ test("persistence failures leave the original file in place", () => {
   });
   assert.throws(() => {
     commitOperationalFile(file, original, cleanup, validate, { backup: false });
-  }, /persistence_cleanup_failed|persistence_replace_failed/);
+  }, /persistence_committed_cleanup_failed/);
   assert.equal(cleanup.read(file).toString("utf8"), original);
 
   const occupied = memoryFileStore({
