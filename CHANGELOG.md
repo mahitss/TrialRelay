@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M002.5 — Security audit remediation
+
+- Site-scoped permissions now fail closed when the site is missing.
+- Unknown roles grant no permissions. Audit timestamps must be real UTC instants, and audit tenant and site ids use the domain identifier grammar.
+
 ### M002.4 — Authorization and evidence concurrency contracts
 
 - Added a policy check for a server-supplied command context. The success result is `policy_allowed`, not authentication.

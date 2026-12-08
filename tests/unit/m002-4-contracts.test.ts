@@ -57,7 +57,7 @@ test("missing trusted context, invalid actors, and insufficient permission fail 
   assert.equal(invalid.error.code, "invalid_actor");
 
   const denied = authorizeTrustedCommand(
-    context({ permissions: permissionsForRole("site_contributor") }),
+    context({ permissions: permissionsForRole("site_contributor") ?? [] }),
     { tenantId: tenantA, siteId: siteA },
     "evidence:accept",
   );

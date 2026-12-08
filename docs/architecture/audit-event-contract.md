@@ -4,7 +4,7 @@ Status: M002.4. Events are values. They are not a tamper-proof log.
 
 ## Required fields
 
-`createAuditEvent` requires a synthetic event id, tenant id, actor id, command id, operation, target entity, reason code, outcome, and a caller-supplied UTC timestamp. The site id is null only when the command is not site-scoped. Previous and resulting versions are non-negative integers or null.
+`createAuditEvent` requires a synthetic event id, a tenant id that passes `parseTenantId`, an actor id, a command id, an operation, a target entity, a reason code, an outcome, and a caller-supplied UTC timestamp that is a real calendar instant. A site id, when present, must pass `parseSiteId`. The site id is null only when the command is not site-scoped. Previous and resulting versions are non-negative integers or null.
 
 A missing or non-token actor id is rejected. The timestamp is not generated inside the function, so a test can replay the same input.
 

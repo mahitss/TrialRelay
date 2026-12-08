@@ -1,3 +1,4 @@
+import { parseSiteId, parseTenantId } from "./identifiers.ts";
 import { err, ok, type Result } from "./result.ts";
 
 /**
@@ -50,7 +51,6 @@ export interface AuditEventInput {
 export function createAuditEvent(input: AuditEventInput): Result<AuditEvent> {
   if (
     !TOKEN.test(input.eventId) ||
-    !TOKEN.test(input.tenantId) ||
     !TOKEN.test(input.actorId) ||
     !TOKEN.test(input.commandId) ||
     !TOKEN.test(input.operation) ||
@@ -60,11 +60,12 @@ export function createAuditEvent(input: AuditEventInput): Result<AuditEvent> {
     return err("invalid_audit_event", "Audit identifiers must be synthetic tokens.");
   }
 
-  if (input.siteId !== null && !TOKEN.test(input.siteId)) {
-    return err(
-      "invalid_audit_event",
-      "The site identifier must be a synthetic token when present.",
-    );
+  if (!parseTenantId(input.tenantId).ok) {
+    return err("invalid_audit_event", "The tenant identifier is not valid.");
+  }
+
+  if (input.siteId !== null && !parseSiteId(input.siteId).ok) {
+    return err("invalid_audit_event", "The site identifier is not valid.");
   }
 
   if (!isVersion(input.previousVersion) || !isVersion(input.resultingVersion)) {
@@ -75,8 +76,11 @@ export function createAuditEvent(input: AuditEventInput): Result<AuditEvent> {
     return err("invalid_audit_event", "The audit outcome is not recognized.");
   }
 
-  if (!TIMESTAMP.test(input.timestamp)) {
-    return err("invalid_audit_event", "The timestamp must be supplied by the caller in UTC.");
+  if (!isUtcTimestamp(input.timestamp)) {
+    return err(
+      "invalid_audit_event",
+      "The timestamp must be a real UTC instant supplied by the caller.",
+    );
   }
 
   return ok({
@@ -104,4 +108,15 @@ export function appendAuditEvent(
 
 function isVersion(value: number | null): boolean {
   return value === null || (Number.isInteger(value) && value >= 0);
+}
+
+function isUtcTimestamp(value: string): boolean {
+  if (!TIMESTAMP.test(value)) {
+    return false;
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return false;
+  }
+  return `${parsed.toISOString().slice(0, 19)}Z` === value;
 }
