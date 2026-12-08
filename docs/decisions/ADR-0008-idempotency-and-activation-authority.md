@@ -26,6 +26,8 @@ The fingerprint is canonical JSON. Object keys are sorted recursively. Array ord
 
 `ActivationRecord` is the authority for one site and one amendment. `site.status` becomes `activated` only when an activate decision is committed. A decline does not set that status, and a later decline for another site or amendment does not reverse it. Readiness is evaluated again inside the activation transaction. A previous readiness response is not reused.
 
+M003.2 loads an idempotency record only when its command type, canonical fingerprint, and entity reference match a record in the same tenant. The service writes that record in the same transaction as the audit event, and only after the command returns `applied`.
+
 ## Consequences
 
 Retries of the same authorized request stay deterministic. A reused key cannot smuggle a different command or payload. Cross-amendment activation has to be read from the activation records, not from site status alone. Forge storage still does not implement this contract.

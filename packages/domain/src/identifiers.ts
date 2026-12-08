@@ -17,6 +17,30 @@ export type IdentifierKind = keyof typeof identifierPrefixes;
 
 const BODY_PATTERN = /^[a-z0-9]{12,32}$/;
 
+/** Shared token grammar. Audit, authorization, and persistence must use this, not a copy. */
+export const SYNTHETIC_TOKEN = /^[a-z][a-z0-9_:-]{7,63}$/;
+export const IDEMPOTENCY_KEY = /^[a-z0-9][a-z0-9_:-]{7,63}$/;
+export const OPERATIONAL_CODE = /^[a-z][a-z0-9_-]{1,63}$/;
+
+export const recordIdPrefixes = ["plan", "task", "evdn", "actv", "evt", "cmd"] as const;
+export type RecordIdPrefix = (typeof recordIdPrefixes)[number];
+
+export function isSyntheticToken(value: unknown): value is string {
+  return typeof value === "string" && SYNTHETIC_TOKEN.test(value);
+}
+
+export function isIdempotencyKey(value: unknown): value is string {
+  return typeof value === "string" && IDEMPOTENCY_KEY.test(value);
+}
+
+export function isOperationalCode(value: unknown): value is string {
+  return typeof value === "string" && OPERATIONAL_CODE.test(value);
+}
+
+export function parseRecordId(prefix: RecordIdPrefix, input: unknown): Result<string> {
+  return parsePrefixed(prefix, `${prefix} record`, input);
+}
+
 declare const tenantIdBrand: unique symbol;
 declare const studyIdBrand: unique symbol;
 declare const siteIdBrand: unique symbol;
@@ -43,29 +67,32 @@ export function parseIdentifier<K extends IdentifierKind>(
   kind: K,
   input: unknown,
 ): Result<IdentifierFor<K>> {
+  const parsed = parsePrefixed(identifierPrefixes[kind], kind, input);
+  if (!parsed.ok) {
+    return parsed;
+  }
+  return ok(parsed.value as IdentifierFor<K>);
+}
+
+function parsePrefixed(prefix: string, label: string, input: unknown): Result<string> {
   if (typeof input !== "string") {
     return err("invalid_identifier", "Identifier must be a string.");
   }
-
-  const prefix = identifierPrefixes[kind];
   const expectedStart = `${prefix}_`;
   if (!input.startsWith(expectedStart)) {
     return err(
       "invalid_identifier",
-      `Expected a ${kind} identifier starting with ${expectedStart}.`,
+      `Expected a ${label} identifier starting with ${expectedStart}.`,
     );
   }
-
   const body = input.slice(expectedStart.length);
   if (!BODY_PATTERN.test(body)) {
     return err(
       "invalid_identifier",
-      `${kind} identifier body must be 12 to 32 lowercase letters or digits.`,
+      `${label} identifier body must be 12 to 32 lowercase letters or digits.`,
     );
   }
-
-  // The string has been checked against the prefix and body grammar.
-  return ok(input as IdentifierFor<K>);
+  return ok(input);
 }
 
 export function parseTenantId(input: unknown): Result<TenantId> {

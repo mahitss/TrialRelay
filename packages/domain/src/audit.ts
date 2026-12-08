@@ -1,4 +1,4 @@
-import { parseSiteId, parseTenantId } from "./identifiers.ts";
+import { isSyntheticToken, parseSiteId, parseTenantId } from "./identifiers.ts";
 import { err, ok, type Result } from "./result.ts";
 
 /**
@@ -6,7 +6,6 @@ import { err, ok, type Result } from "./result.ts";
  * tamper-proof. No hash chain is computed.
  */
 
-const TOKEN = /^[a-z][a-z0-9_:-]{7,63}$/;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 export const auditOutcomes = [
@@ -50,12 +49,12 @@ export interface AuditEventInput {
 
 export function createAuditEvent(input: AuditEventInput): Result<AuditEvent> {
   if (
-    !TOKEN.test(input.eventId) ||
-    !TOKEN.test(input.actorId) ||
-    !TOKEN.test(input.commandId) ||
-    !TOKEN.test(input.operation) ||
-    !TOKEN.test(input.targetEntity) ||
-    !TOKEN.test(input.reasonCode)
+    !isSyntheticToken(input.eventId) ||
+    !isSyntheticToken(input.actorId) ||
+    !isSyntheticToken(input.commandId) ||
+    !isSyntheticToken(input.operation) ||
+    !isSyntheticToken(input.targetEntity) ||
+    !isSyntheticToken(input.reasonCode)
   ) {
     return err("invalid_audit_event", "Audit identifiers must be synthetic tokens.");
   }
@@ -76,7 +75,7 @@ export function createAuditEvent(input: AuditEventInput): Result<AuditEvent> {
     return err("invalid_audit_event", "The audit outcome is not recognized.");
   }
 
-  if (!isUtcTimestamp(input.timestamp)) {
+  if (!isUtcInstant(input.timestamp)) {
     return err(
       "invalid_audit_event",
       "The timestamp must be a real UTC instant supplied by the caller.",
@@ -110,8 +109,8 @@ function isVersion(value: number | null): boolean {
   return value === null || (Number.isInteger(value) && value >= 0);
 }
 
-function isUtcTimestamp(value: string): boolean {
-  if (!TIMESTAMP.test(value)) {
+export function isUtcInstant(value: unknown): value is string {
+  if (typeof value !== "string" || !TIMESTAMP.test(value)) {
     return false;
   }
   const parsed = new Date(value);

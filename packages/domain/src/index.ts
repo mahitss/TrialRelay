@@ -1,4 +1,4 @@
-export { appendAuditEvent, createAuditEvent } from "./audit.ts";
+export { appendAuditEvent, createAuditEvent, isUtcInstant } from "./audit.ts";
 export type { AuditEvent, AuditEventInput, AuditOutcome } from "./audit.ts";
 export { auditOutcomes } from "./audit.ts";
 
@@ -30,9 +30,13 @@ export { evidenceOperations, evidenceStates } from "./evidence.ts";
 
 export {
   assertSameTenant,
+  isIdempotencyKey,
+  isOperationalCode,
+  isSyntheticToken,
   parseAmendmentId,
   parseIdentifier,
   parseProtocolId,
+  parseRecordId,
   parseSiteId,
   parseStudyId,
   parseTenantId,
@@ -46,7 +50,13 @@ export type {
   StudyId,
   TenantId,
 } from "./identifiers.ts";
-export { identifierPrefixes } from "./identifiers.ts";
+export {
+  IDEMPOTENCY_KEY,
+  identifierPrefixes,
+  OPERATIONAL_CODE,
+  SYNTHETIC_TOKEN,
+} from "./identifiers.ts";
+export type { RecordIdPrefix } from "./identifiers.ts";
 
 export { evaluateReadiness } from "./readiness.ts";
 export type {

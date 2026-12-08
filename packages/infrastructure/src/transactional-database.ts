@@ -6,6 +6,7 @@ import type { AuditEvent } from "@trialrelay/domain";
 import type { OperationalDatabase, UnitOfWork } from "@trialrelay/application";
 import {
   emptyOperationalState,
+  validateOperationalState,
   type ActivationRecord,
   type AmendmentRecord,
   type EvidenceRecord,
@@ -24,20 +25,31 @@ import {
  * when it still presents the old expected version.
  * This is not multi-process database isolation and not Forge storage.
  */
+export interface StorageFaults {
+  readonly failNextIdempotencyWrite?: boolean;
+  readonly failNextAuditAppend?: boolean;
+}
+
 export class TransactionalDatabase implements OperationalDatabase {
   private chain: Promise<void> = Promise.resolve();
   private state: OperationalState;
   private readonly persist: ((state: OperationalState) => void) | undefined;
+  private readonly faults: StorageFaults;
 
-  constructor(state: OperationalState, persist?: (state: OperationalState) => void) {
+  constructor(
+    state: OperationalState,
+    persist?: (state: OperationalState) => void,
+    faults: StorageFaults = {},
+  ) {
     this.state = state;
     this.persist = persist;
+    this.faults = faults;
   }
 
   transact<T>(work: (tx: UnitOfWork) => Promise<T> | T): Promise<T> {
     const run = this.chain.then(async () => {
       const snapshot = structuredClone(this.state);
-      const draft = new Draft(structuredClone(this.state));
+      const draft = new Draft(structuredClone(this.state), this.faults);
       try {
         const result = await work(draft);
         this.state = draft.snapshot();
@@ -57,6 +69,17 @@ export class TransactionalDatabase implements OperationalDatabase {
 }
 
 export const OPERATIONAL_SCHEMA_VERSION = 1;
+export const STATE_VALIDATOR_VERSION = 1;
+export const SUPPORTED_SCHEMA_VERSIONS = [OPERATIONAL_SCHEMA_VERSION] as const;
+
+export interface OperationalMigration {
+  readonly fromVersion: number;
+  readonly toVersion: number;
+  apply(state: unknown): unknown;
+}
+
+/** No historical migration exists. Tests may pass a fixture migration. */
+export const operationalMigrations: readonly OperationalMigration[] = [];
 
 export function openJsonDatabase(filePath: string): TransactionalDatabase {
   mkdirSync(path.dirname(filePath), { recursive: true });
@@ -73,7 +96,11 @@ export function openJsonDatabase(filePath: string): TransactionalDatabase {
     try {
       writeFileSync(
         temporary,
-        JSON.stringify({ schemaVersion: OPERATIONAL_SCHEMA_VERSION, state }),
+        JSON.stringify({
+          schemaVersion: OPERATIONAL_SCHEMA_VERSION,
+          validatorVersion: STATE_VALIDATOR_VERSION,
+          state,
+        }),
         "utf8",
       );
       renameSync(temporary, filePath);
@@ -88,7 +115,10 @@ export function openJsonDatabase(filePath: string): TransactionalDatabase {
   });
 }
 
-export function readOperationalFile(raw: string): OperationalState {
+export function readOperationalFile(
+  raw: string,
+  migrations: readonly OperationalMigration[] = operationalMigrations,
+): OperationalState {
   if (raw.trim() === "") {
     throw new Error("invalid_operational_file:empty");
   }
@@ -101,13 +131,74 @@ export function readOperationalFile(raw: string): OperationalState {
   if (!isRecord(parsed)) {
     throw new Error("invalid_operational_file:shape");
   }
-  if (parsed["schemaVersion"] !== OPERATIONAL_SCHEMA_VERSION) {
+  const allowed = ["schemaVersion", "validatorVersion", "state"];
+  for (const key of Object.keys(parsed)) {
+    if (!allowed.includes(key)) {
+      throw new Error("invalid_operational_file:shape");
+    }
+  }
+  const schemaVersion = parsed["schemaVersion"];
+  if (typeof schemaVersion !== "number") {
     throw new Error("invalid_operational_file:schema_version");
   }
-  if (!isOperationalState(parsed["state"])) {
-    throw new Error("invalid_operational_file:state");
+  const validatorVersion = parsed["validatorVersion"];
+  if (validatorVersion !== undefined && validatorVersion !== STATE_VALIDATOR_VERSION) {
+    throw new Error("invalid_operational_file:validator_version");
   }
-  return parsed["state"];
+  let state: unknown = parsed["state"];
+  let version = schemaVersion;
+  if (version !== OPERATIONAL_SCHEMA_VERSION) {
+    const planned = [...migrations].sort((left, right) => left.fromVersion - right.fromVersion);
+    for (const migration of planned) {
+      if (migration.fromVersion !== version) {
+        continue;
+      }
+      try {
+        state = migration.apply(state);
+      } catch {
+        throw new Error("invalid_operational_file:migration_failed");
+      }
+      version = migration.toVersion;
+    }
+    if (version !== OPERATIONAL_SCHEMA_VERSION) {
+      throw new Error("invalid_operational_file:schema_version");
+    }
+  }
+  const validated = validateOperationalState(state);
+  if (!validated.ok) {
+    throw new Error(`invalid_operational_file:state:${validated.issues[0]?.code ?? "invalid"}`);
+  }
+  return validated.value;
+}
+
+export function migrateOperationalFile(
+  filePath: string,
+  migrations: readonly OperationalMigration[],
+): void {
+  const original = readFileSync(filePath);
+  const next = readOperationalFile(original.toString("utf8"), migrations);
+  const temporary = `${filePath}.${String(process.pid)}.${randomUUID()}.tmp`;
+  const backup = `${filePath}.bak`;
+  try {
+    writeFileSync(
+      temporary,
+      JSON.stringify({
+        schemaVersion: OPERATIONAL_SCHEMA_VERSION,
+        validatorVersion: STATE_VALIDATOR_VERSION,
+        state: next,
+      }),
+      "utf8",
+    );
+    writeFileSync(backup, original);
+    renameSync(temporary, filePath);
+  } catch (error) {
+    try {
+      unlinkSync(temporary);
+    } catch {
+      // The temporary file may already be gone.
+    }
+    throw error;
+  }
 }
 
 export function openMemoryDatabase(): TransactionalDatabase {
@@ -116,9 +207,11 @@ export function openMemoryDatabase(): TransactionalDatabase {
 
 class Draft implements UnitOfWork {
   private state: OperationalState;
+  private readonly faults: StorageFaults;
 
-  constructor(state: OperationalState) {
+  constructor(state: OperationalState, faults: StorageFaults) {
     this.state = state;
+    this.faults = faults;
   }
 
   snapshot(): OperationalState {
@@ -139,10 +232,19 @@ class Draft implements UnitOfWork {
   }
 
   saveIdempotency(record: IdempotencyRecord): void {
+    if (this.faults.failNextIdempotencyWrite === true) {
+      throw new Error("idempotency_write_failed");
+    }
     this.state.idempotency.push(record);
   }
 
   appendAudit(event: AuditEvent): void {
+    if (this.faults.failNextAuditAppend === true) {
+      throw new Error("audit_append_failed");
+    }
+    if (this.state.audits.some((item) => item.eventId === event.eventId)) {
+      throw new Error("duplicate_audit_event");
+    }
     this.state.audits.push(event);
   }
 
@@ -290,23 +392,4 @@ function replaceById<T extends { id: string }>(records: T[], next: T): T[] {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isOperationalState(value: unknown): value is OperationalState {
-  if (!isRecord(value) || !isRecord(value["sequences"])) {
-    return false;
-  }
-  const collections = [
-    "studies",
-    "sites",
-    "protocols",
-    "amendments",
-    "plans",
-    "tasks",
-    "evidence",
-    "activations",
-    "audits",
-    "idempotency",
-  ] as const;
-  return collections.every((name) => Array.isArray(value[name]));
 }

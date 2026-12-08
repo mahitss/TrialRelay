@@ -20,6 +20,10 @@ If `createAuditEvent` rejects the event, the service throws. The transaction res
 
 History reads are ordered by timestamp and then event id. An application-level append is not cryptographic tamper protection.
 
+A duplicate event id throws and rolls the transaction back. On load, an audit record must have valid identifier formats and a real UTC timestamp. It does not have to point at an entity that is still present. Actor and target tokens are historical identifiers. A later lifecycle change does not make an old audit row invalid.
+
+Denied, conflict, duplicate, and invalid-transition outcomes are audited inside the transaction when the trusted context itself is valid. A request that fails field validation is rejected before that transaction, so it leaves no audit row.
+
 ## Not claimed
 
 No hash, signature, or chain is computed. Storage that could enforce append-only history has not been chosen. M003 used a fixed timestamp and skipped an event `createAuditEvent` rejected. M003.1 does not.

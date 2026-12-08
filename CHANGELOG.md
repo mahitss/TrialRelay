@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### M003.2 — Integrity guard
+
+- The JSON loader now validates every persisted record, identifier, relationship, natural key, and sequence. A corrupt file is rejected and left in place.
+- Public commands reject malformed requests before a transaction starts. Client fields cannot set tenant, actor, or permissions.
+- Mutating commands share one execution path that writes the idempotency record only after a successful result, in the same transaction as the audit event.
+- Schema version 1 is the only supported file version. The migration function exists for a future version and does not overwrite the original when it fails.
+
 ### M003.1 — Security and consistency hardening
 
 - Mutating commands now authorize the caller before they consult an idempotency record. A denied replay does not return the previous entity.

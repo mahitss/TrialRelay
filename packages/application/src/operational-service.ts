@@ -4,11 +4,30 @@ import {
   decideActivation,
   decideVersionedEvidenceCommand,
   evaluateReadiness,
+  isIdempotencyKey,
+  isOperationalCode,
+  parseAmendmentId,
   type AuditOutcome,
   type Permission,
 } from "@trialrelay/domain";
 
 import type { TrustedExecutionContext } from "./context.ts";
+import { fingerprint } from "./fingerprint.ts";
+import {
+  carriesClientIdentity,
+  parseActivationRequest,
+  parseAmendmentRequest,
+  parseCreateStudyRequest,
+  parsePage,
+  parsePlanRequest,
+  parseRegisterAmendmentRequest,
+  parseRegisterProtocolRequest,
+  parseRegisterSiteRequest,
+  parseReviewEvidenceRequest,
+  parseSiteAndAmendment,
+  parseStudyIdArgument,
+  parseSubmitEvidenceRequest,
+} from "./request-validation.ts";
 import type {
   ActivationRecord,
   AmendmentRecord,
@@ -22,8 +41,8 @@ import type {
 } from "./records.ts";
 import type { OperationalDatabase, UnitOfWork } from "./unit-of-work.ts";
 
-const CODE = /^[a-z][a-z0-9_-]{1,63}$/;
-const IDEMPOTENCY = /^[a-z0-9][a-z0-9_:-]{7,63}$/;
+const CODE = { test: (value: string): boolean => isOperationalCode(value) };
+const IDEMPOTENCY = { test: (value: string): boolean => isIdempotencyKey(value) };
 
 export type CommandOutcome<T> =
   | { readonly outcome: "applied"; readonly value: T }
@@ -111,14 +130,20 @@ export class OperationalService {
 
   createStudy(
     ctx: TrustedExecutionContext,
-    request: CreateStudyRequest,
+    input: CreateStudyRequest,
   ): Promise<CommandOutcome<StudyRecord>> {
+    const parsed = parseCreateStudyRequest(input);
+    if (!parsed.ok || carriesClientIdentity(input)) {
+      return this.rejected();
+    }
+    const request = parsed.value;
     return this.mutate(
       ctx,
       request.idempotencyKey,
       "study:create",
       fingerprint({ code: request.code }),
       () => ({ tenantId: ctx.tenantId, siteId: null }),
+      (study) => study.id,
       (tx, replay) => {
         if (replay !== null) {
           const found = tx.findStudy(ctx.tenantId, replay);
@@ -146,22 +171,20 @@ export class OperationalService {
         };
         tx.insertStudy(study);
         this.audit(tx, ctx, "study_create", study.id, null, "applied", "outcome_applied", null, 1);
-        return this.applied(
-          tx,
-          ctx,
-          request.idempotencyKey,
-          "study:create",
-          fingerprint({ code: request.code }),
-          study,
-        );
+        return this.applied(study);
       },
     );
   }
 
   registerSite(
     ctx: TrustedExecutionContext,
-    request: RegisterSiteRequest,
+    input: RegisterSiteRequest,
   ): Promise<CommandOutcome<SiteRecord>> {
+    const parsed = parseRegisterSiteRequest(input);
+    if (!parsed.ok || carriesClientIdentity(input)) {
+      return this.rejected();
+    }
+    const request = parsed.value;
     return this.mutate(
       ctx,
       request.idempotencyKey,
@@ -171,6 +194,7 @@ export class OperationalService {
         const study = tx.findStudy(ctx.tenantId, request.studyId);
         return study === null ? null : { tenantId: study.tenantId, siteId: null };
       },
+      (site) => site.id,
       (tx, replay) => {
         const existing = replay === null ? null : tx.findSite(ctx.tenantId, replay);
         if (existing) {
@@ -196,22 +220,20 @@ export class OperationalService {
         };
         tx.insertSite(site);
         this.audit(tx, ctx, "site_register", site.id, site.id, "applied", "applied", null, 1);
-        return this.applied(
-          tx,
-          ctx,
-          request.idempotencyKey,
-          "site:register",
-          fingerprint({ studyId: request.studyId, code: request.code }),
-          site,
-        );
+        return this.applied(site);
       },
     );
   }
 
   registerProtocol(
     ctx: TrustedExecutionContext,
-    request: RegisterProtocolRequest,
+    input: RegisterProtocolRequest,
   ): Promise<CommandOutcome<ProtocolRecord>> {
+    const parsed = parseRegisterProtocolRequest(input);
+    if (!parsed.ok || carriesClientIdentity(input)) {
+      return this.rejected();
+    }
+    const request = parsed.value;
     return this.mutate(
       ctx,
       request.idempotencyKey,
@@ -221,6 +243,7 @@ export class OperationalService {
         const study = tx.findStudy(ctx.tenantId, request.studyId);
         return study === null ? null : { tenantId: study.tenantId, siteId: null };
       },
+      (protocol) => protocol.id,
       (tx, replay) => {
         if (replay !== null) {
           const found = tx.findProtocol(ctx.tenantId, replay);
@@ -247,22 +270,20 @@ export class OperationalService {
         };
         tx.insertProtocol(protocol);
         this.audit(tx, ctx, "protocol_register", protocol.id, null, "applied", "applied", null, 1);
-        return this.applied(
-          tx,
-          ctx,
-          request.idempotencyKey,
-          "protocol:register",
-          fingerprint({ studyId: request.studyId, label: request.label }),
-          protocol,
-        );
+        return this.applied(protocol);
       },
     );
   }
 
   registerAmendment(
     ctx: TrustedExecutionContext,
-    request: RegisterAmendmentRequest,
+    input: RegisterAmendmentRequest,
   ): Promise<CommandOutcome<AmendmentRecord>> {
+    const parsed = parseRegisterAmendmentRequest(input);
+    if (!parsed.ok || carriesClientIdentity(input)) {
+      return this.rejected();
+    }
+    const request = parsed.value;
     return this.mutate(
       ctx,
       request.idempotencyKey,
@@ -272,6 +293,7 @@ export class OperationalService {
         const protocol = tx.findProtocol(ctx.tenantId, request.protocolId);
         return protocol === null ? null : { tenantId: protocol.tenantId, siteId: null };
       },
+      (amendment) => amendment.id,
       (tx, replay) => {
         if (replay !== null) {
           const found = tx.findAmendment(ctx.tenantId, replay);
@@ -310,38 +332,36 @@ export class OperationalService {
           null,
           1,
         );
-        return this.applied(
-          tx,
-          ctx,
-          request.idempotencyKey,
-          "amendment:register",
-          fingerprint({ protocolId: request.protocolId, code: request.code }),
-          amendment,
-        );
+        return this.applied(amendment);
       },
     );
   }
 
   createObligationPlan(
     ctx: TrustedExecutionContext,
-    request: PlanRequest,
+    input: PlanRequest,
   ): Promise<CommandOutcome<PlanRecord>> {
-    const obligations = obligationInputs(request.obligations);
-    if (obligations === null) {
-      return this.database.transact((tx) => this.deny(tx, ctx, "plan_write", "invalid_input"));
+    const parsed = parsePlanRequest(input);
+    if (!parsed.ok || carriesClientIdentity(input)) {
+      return this.rejected();
     }
+    const request = parsed.value;
     return this.mutate(
       ctx,
       request.idempotencyKey,
       "plan:write",
       fingerprint({
         amendmentId: request.amendmentId,
-        obligations,
+        obligations: request.obligations.map((item) => ({
+          code: item.code,
+          mandatory: item.mandatory,
+        })),
       }),
       (tx) => {
         const amendment = tx.findAmendment(ctx.tenantId, request.amendmentId);
         return amendment === null ? null : { tenantId: amendment.tenantId, siteId: null };
       },
+      (plan) => plan.id,
       (tx, replay) => {
         if (replay !== null) {
           const found = tx.findPlan(ctx.tenantId, request.amendmentId);
@@ -397,28 +417,20 @@ export class OperationalService {
           current?.version ?? null,
           plan.version,
         );
-        return this.applied(
-          tx,
-          ctx,
-          request.idempotencyKey,
-          "plan:write",
-          fingerprint({
-            amendmentId: request.amendmentId,
-            obligations: request.obligations.map((item) => ({
-              code: item.code,
-              mandatory: item.mandatory,
-            })),
-          }),
-          plan,
-        );
+        return this.applied(plan);
       },
     );
   }
 
   approveObligationPlan(
     ctx: TrustedExecutionContext,
-    request: AmendmentRequest,
+    input: AmendmentRequest,
   ): Promise<CommandOutcome<PlanRecord>> {
+    const parsed = parseAmendmentRequest(input);
+    if (!parsed.ok || carriesClientIdentity(input)) {
+      return this.rejected();
+    }
+    const request = parsed.value;
     return this.mutate(
       ctx,
       request.idempotencyKey,
@@ -428,6 +440,7 @@ export class OperationalService {
         const amendment = tx.findAmendment(ctx.tenantId, request.amendmentId);
         return amendment === null ? null : { tenantId: amendment.tenantId, siteId: null };
       },
+      (plan) => plan.id,
       (tx, replay) => {
         const plan = tx.findPlan(ctx.tenantId, request.amendmentId);
         if (replay !== null && plan?.id === replay) {
@@ -461,22 +474,20 @@ export class OperationalService {
           plan.version,
           approved.version,
         );
-        return this.applied(
-          tx,
-          ctx,
-          request.idempotencyKey,
-          "plan:approve",
-          fingerprint({ amendmentId: request.amendmentId }),
-          approved,
-        );
+        return this.applied(approved);
       },
     );
   }
 
   generateSiteTasks(
     ctx: TrustedExecutionContext,
-    request: AmendmentRequest,
+    input: AmendmentRequest,
   ): Promise<CommandOutcome<readonly TaskRecord[]>> {
+    const parsed = parseAmendmentRequest(input);
+    if (!parsed.ok || carriesClientIdentity(input)) {
+      return this.rejected();
+    }
+    const request = parsed.value;
     return this.mutate<readonly TaskRecord[]>(
       ctx,
       request.idempotencyKey,
@@ -486,6 +497,7 @@ export class OperationalService {
         const amendment = tx.findAmendment(ctx.tenantId, request.amendmentId);
         return amendment === null ? null : { tenantId: amendment.tenantId, siteId: null };
       },
+      () => request.amendmentId,
       (tx, replay) => {
         const amendment = tx.findAmendment(ctx.tenantId, request.amendmentId);
         if (replay !== null && amendment?.id === replay) {
@@ -537,17 +549,6 @@ export class OperationalService {
           null,
           created.length,
         );
-        tx.saveIdempotency({
-          key: request.idempotencyKey,
-          tenantId: ctx.tenantId,
-          actorId: ctx.actorId,
-          commandType: "task:generate",
-          fingerprint: fingerprint({ amendmentId: request.amendmentId }),
-          outcome: "applied",
-          entityId: amendment.id,
-          correlationId: ctx.correlationId,
-          createdAt: this.clock.now(),
-        });
         return { outcome: "applied", value: created };
       },
     );
@@ -555,8 +556,13 @@ export class OperationalService {
 
   submitEvidence(
     ctx: TrustedExecutionContext,
-    request: SubmitEvidenceRequest,
+    input: SubmitEvidenceRequest,
   ): Promise<CommandOutcome<EvidenceRecord>> {
+    const parsed = parseSubmitEvidenceRequest(input);
+    if (!parsed.ok || carriesClientIdentity(input)) {
+      return this.rejected();
+    }
+    const request = parsed.value;
     return this.mutate(
       ctx,
       request.idempotencyKey,
@@ -566,6 +572,7 @@ export class OperationalService {
         const task = tx.findTask(ctx.tenantId, request.taskId);
         return task === null ? null : { tenantId: task.tenantId, siteId: task.siteId };
       },
+      (evidence) => evidence.id,
       (tx, replay) => {
         if (replay !== null) {
           const found = tx.findEvidence(ctx.tenantId, replay);
@@ -584,35 +591,31 @@ export class OperationalService {
         if (allowed.outcome !== "allowed") {
           return allowed;
         }
-        return this.transitionEvidence(
-          tx,
-          ctx,
-          task,
-          "submit",
-          null,
-          request.idempotencyKey,
-          "evidence:submit",
-          fingerprint({ taskId: request.taskId }),
-        );
+        return this.transitionEvidence(tx, ctx, task, "submit", null, request.idempotencyKey);
       },
     );
   }
 
   acceptEvidence(
     ctx: TrustedExecutionContext,
-    request: ReviewEvidenceRequest,
+    input: ReviewEvidenceRequest,
   ): Promise<CommandOutcome<EvidenceRecord>> {
-    return this.review(ctx, request, "accept", "evidence:accept");
+    const parsed = parseReviewEvidenceRequest(input, false);
+    if (!parsed.ok || carriesClientIdentity(input)) {
+      return this.rejected();
+    }
+    return this.review(ctx, parsed.value, "accept", "evidence:accept");
   }
 
   rejectEvidence(
     ctx: TrustedExecutionContext,
-    request: ReviewEvidenceRequest,
+    input: ReviewEvidenceRequest,
   ): Promise<CommandOutcome<EvidenceRecord>> {
-    if (request.reasonCode === undefined || !CODE.test(request.reasonCode)) {
-      return this.database.transact((tx) => this.deny(tx, ctx, "evidence_reject", "invalid_input"));
+    const parsed = parseReviewEvidenceRequest(input, true);
+    if (!parsed.ok || carriesClientIdentity(input)) {
+      return this.rejected();
     }
-    return this.review(ctx, request, "reject", "evidence:reject");
+    return this.review(ctx, parsed.value, "reject", "evidence:reject");
   }
 
   evaluateSiteReadiness(
@@ -620,6 +623,10 @@ export class OperationalService {
     siteId: string,
     amendmentId: string,
   ): Promise<CommandOutcome<{ outcome: "ready" | "not_ready" }>> {
+    const ids = parseSiteAndAmendment(siteId, amendmentId);
+    if (ids === null) {
+      return this.rejected();
+    }
     return this.database.transact((tx) => {
       const allowed = this.allow(tx, ctx, "site:read", {
         tenantId: ctx.tenantId,
@@ -650,28 +657,40 @@ export class OperationalService {
 
   activateSite(
     ctx: TrustedExecutionContext,
-    request: ActivationRequest,
+    input: ActivationRequest,
   ): Promise<CommandOutcome<ActivationRecord>> {
-    return this.activation(ctx, request, "activate");
+    const parsed = parseActivationRequest(input);
+    if (!parsed.ok || carriesClientIdentity(input)) {
+      return this.rejected();
+    }
+    return this.activation(ctx, parsed.value, "activate");
   }
 
   declineSiteActivation(
     ctx: TrustedExecutionContext,
-    request: ActivationRequest,
+    input: ActivationRequest,
   ): Promise<CommandOutcome<ActivationRecord>> {
-    return this.activation(ctx, request, "decline");
+    const parsed = parseActivationRequest(input);
+    if (!parsed.ok || carriesClientIdentity(input)) {
+      return this.rejected();
+    }
+    return this.activation(ctx, parsed.value, "decline");
   }
 
   getStudyOverview(
     ctx: TrustedExecutionContext,
     studyId: string,
   ): Promise<CommandOutcome<{ study: StudyRecord; sites: readonly SiteRecord[] }>> {
+    const id = parseStudyIdArgument(studyId);
+    if (id === null) {
+      return this.rejected();
+    }
     return this.database.transact((tx) => {
       const allowed = this.allow(tx, ctx, "study:read", { tenantId: ctx.tenantId, siteId: null });
       if (allowed.outcome !== "allowed") {
         return allowed;
       }
-      const study = tx.findStudy(ctx.tenantId, studyId);
+      const study = tx.findStudy(ctx.tenantId, id);
       if (study === null) {
         return this.deny(tx, ctx, "study_read", "not_found");
       }
@@ -686,6 +705,10 @@ export class OperationalService {
   ): Promise<
     CommandOutcome<{ tasks: readonly TaskRecord[]; evidence: readonly EvidenceRecord[] }>
   > {
+    const ids = parseSiteAndAmendment(siteId, amendmentId);
+    if (ids === null) {
+      return this.rejected();
+    }
     return this.database.transact((tx) => {
       const allowed = this.allow(tx, ctx, "site:read", {
         tenantId: ctx.tenantId,
@@ -716,6 +739,10 @@ export class OperationalService {
     ctx: TrustedExecutionContext,
     amendmentId: string,
   ): Promise<CommandOutcome<{ amendment: AmendmentRecord; plan: PlanRecord | null }>> {
+    const parsedAmendment = parseAmendmentId(amendmentId);
+    if (!parsedAmendment.ok) {
+      return this.rejected();
+    }
     return this.database.transact((tx) => {
       const allowed = this.allow(tx, ctx, "study:read", {
         tenantId: ctx.tenantId,
@@ -740,14 +767,16 @@ export class OperationalService {
     offset: number,
     limit: number,
   ): Promise<CommandOutcome<readonly AuditEventView[]>> {
+    const page = parsePage(offset, limit);
+    if (page === null) {
+      return this.rejected();
+    }
     return this.database.transact((tx) => {
       const allowed = this.allow(tx, ctx, "study:read", { tenantId: ctx.tenantId, siteId: null });
       if (allowed.outcome !== "allowed") {
         return allowed;
       }
-      const safeLimit = Number.isInteger(limit) && limit > 0 && limit <= 100 ? limit : 20;
-      const safeOffset = Number.isInteger(offset) && offset >= 0 ? offset : 0;
-      return { outcome: "applied", value: tx.listAudits(ctx.tenantId, safeOffset, safeLimit) };
+      return { outcome: "applied", value: tx.listAudits(ctx.tenantId, page.offset, page.limit) };
     });
   }
 
@@ -774,6 +803,7 @@ export class OperationalService {
         const evidence = tx.findEvidence(ctx.tenantId, request.evidenceId);
         return evidence === null ? null : { tenantId: evidence.tenantId, siteId: evidence.siteId };
       },
+      (evidence) => evidence.id,
       (tx, replay) => {
         if (replay !== null) {
           const found = tx.findEvidence(ctx.tenantId, replay);
@@ -820,13 +850,6 @@ export class OperationalService {
           operation,
           request.reasonCode ?? null,
           request.idempotencyKey,
-          permission,
-          fingerprint({
-            evidenceId: request.evidenceId,
-            expectedVersion: request.expectedVersion,
-            operation,
-            reasonCode: request.reasonCode ?? null,
-          }),
           evidence,
         );
       },
@@ -864,6 +887,7 @@ export class OperationalService {
         }
         return { tenantId: site.tenantId, siteId: site.id };
       },
+      (activation) => activation.id,
       (tx, replay) => {
         if (replay !== null) {
           const found = tx.latestActivation(ctx.tenantId, request.siteId, request.amendmentId);
@@ -926,6 +950,7 @@ export class OperationalService {
           actorId: ctx.actorId,
           reasonCode: request.reasonCode,
           version: 1,
+          createdAt: this.clock.now(),
         };
         tx.insertActivation(record);
         if (decision === "activate") {
@@ -942,20 +967,7 @@ export class OperationalService {
           site.version,
           decision === "activate" ? site.version + 1 : site.version,
         );
-        return this.applied(
-          tx,
-          ctx,
-          request.idempotencyKey,
-          "site:activate",
-          fingerprint({
-            siteId: request.siteId,
-            amendmentId: request.amendmentId,
-            expectedSiteVersion: request.expectedSiteVersion,
-            decision,
-            reasonCode: request.reasonCode,
-          }),
-          record,
-        );
+        return this.applied(record);
       },
     );
   }
@@ -967,8 +979,6 @@ export class OperationalService {
     operation: "submit" | "accept" | "reject",
     reasonCode: string | null,
     idempotencyKey: string,
-    commandType: string,
-    requestFingerprint: string,
     existing?: EvidenceRecord,
   ): CommandOutcome<EvidenceRecord> {
     const current = existing ?? tx.findEvidenceForTask(ctx.tenantId, task.id);
@@ -1032,17 +1042,6 @@ export class OperationalService {
       baseline.version,
       next.version,
     );
-    tx.saveIdempotency({
-      key: idempotencyKey,
-      tenantId: ctx.tenantId,
-      actorId: ctx.actorId,
-      commandType,
-      fingerprint: requestFingerprint,
-      outcome: "applied",
-      entityId: next.id,
-      correlationId: ctx.correlationId,
-      createdAt: this.clock.now(),
-    });
     return { outcome: "applied", value: next };
   }
 
@@ -1066,12 +1065,17 @@ export class OperationalService {
     return evaluateReadiness(requirements);
   }
 
+  private rejected<T>(): Promise<CommandOutcome<T>> {
+    return Promise.resolve({ outcome: "denied", code: "invalid_input" });
+  }
+
   private mutate<T>(
     ctx: TrustedExecutionContext,
     idempotencyKey: string,
     permission: Permission,
     requestFingerprint: string,
     resolveTarget: (tx: UnitOfWork) => { tenantId: string; siteId: string | null } | null,
+    entityId: (value: T) => string,
     work: (tx: UnitOfWork, replayId: string | null) => CommandOutcome<T>,
   ): Promise<CommandOutcome<T>> {
     if (!IDEMPOTENCY.test(idempotencyKey)) {
@@ -1126,7 +1130,21 @@ export class OperationalService {
         );
         return work(tx, existing.entityId);
       }
-      return work(tx, null);
+      const result = work(tx, null);
+      if (result.outcome === "applied") {
+        tx.saveIdempotency({
+          key: idempotencyKey,
+          tenantId: ctx.tenantId,
+          actorId: ctx.actorId,
+          commandType: permission,
+          fingerprint: requestFingerprint,
+          outcome: "applied",
+          entityId: entityId(result.value),
+          correlationId: ctx.correlationId,
+          createdAt: this.clock.now(),
+        });
+      }
+      return result;
     });
   }
 
@@ -1165,25 +1183,7 @@ export class OperationalService {
     return { outcome: "denied", code };
   }
 
-  private applied<T extends { id: string }>(
-    tx: UnitOfWork,
-    ctx: TrustedExecutionContext,
-    key: string,
-    commandType: string,
-    requestFingerprint: string,
-    value: T,
-  ): CommandOutcome<T> {
-    tx.saveIdempotency({
-      key,
-      tenantId: ctx.tenantId,
-      actorId: ctx.actorId,
-      commandType,
-      fingerprint: requestFingerprint,
-      outcome: "applied",
-      entityId: value.id,
-      correlationId: ctx.correlationId,
-      createdAt: this.clock.now(),
-    });
+  private applied<T>(value: T): CommandOutcome<T> {
     return { outcome: "applied", value };
   }
 
@@ -1222,48 +1222,6 @@ export class OperationalService {
 function tokenReason(code: string): string {
   const normalized = code.replaceAll(":", "_");
   return normalized.length >= 8 ? normalized : `code_${normalized}`;
-}
-
-/** Canonical JSON with recursively sorted object keys. Arrays keep their order. */
-export function fingerprint(value: unknown): string {
-  return canonical(value);
-}
-
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonical(item)).join(",")}]`;
-  }
-  if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>).sort(([left], [right]) =>
-      left < right ? -1 : left > right ? 1 : 0,
-    );
-    return `{${entries
-      .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`)
-      .join(",")}}`;
-  }
-  if (value === undefined) {
-    return "null";
-  }
-  return JSON.stringify(value);
-}
-
-function obligationInputs(value: readonly ObligationInput[]): readonly ObligationInput[] | null {
-  const source: readonly unknown[] = Array.isArray(value) ? (value as readonly unknown[]) : [];
-  if (source.length === 0 || source.length > 64) {
-    return null;
-  }
-  const items: ObligationInput[] = [];
-  for (const item of source) {
-    if (typeof item !== "object" || item === null) {
-      return null;
-    }
-    const record = item as { code?: unknown; mandatory?: unknown };
-    if (typeof record.code !== "string" || typeof record.mandatory !== "boolean") {
-      return null;
-    }
-    items.push({ code: record.code, mandatory: record.mandatory });
-  }
-  return items;
 }
 
 type AuditEventView = ReturnType<UnitOfWork["listAudits"]>[number];

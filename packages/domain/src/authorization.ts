@@ -1,4 +1,4 @@
-import { assertSameTenant, parseSiteId, parseTenantId } from "./identifiers.ts";
+import { assertSameTenant, isSyntheticToken, parseSiteId, parseTenantId } from "./identifiers.ts";
 import { err, ok, type Result } from "./result.ts";
 
 /**
@@ -78,7 +78,6 @@ const rolePermissionMap: Record<Role, readonly Permission[]> = {
 const actorTypeSet: ReadonlySet<string> = new Set(actorTypes);
 const permissionSet: ReadonlySet<string> = new Set(permissions);
 const roleSet: ReadonlySet<string> = new Set(roles);
-const TOKEN = /^[a-z][a-z0-9_:-]{7,63}$/;
 
 export interface TrustedCommandContext {
   readonly actorId: string;
@@ -192,5 +191,5 @@ function isActorType(value: string): value is ActorType {
 }
 
 function isToken(value: string): boolean {
-  return TOKEN.test(value);
+  return isSyntheticToken(value);
 }
