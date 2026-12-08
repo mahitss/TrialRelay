@@ -1,0 +1,123 @@
+import type { AuditEvent, EvidenceState } from "@trialrelay/domain";
+
+export interface StudyRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly code: string;
+  readonly status: "active";
+  readonly version: number;
+  readonly createdBy: string;
+}
+
+export interface SiteRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly studyId: string;
+  readonly code: string;
+  readonly status: "registered" | "activated";
+  readonly version: number;
+}
+
+export interface ProtocolRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly studyId: string;
+  readonly label: string;
+  readonly version: number;
+}
+
+export interface AmendmentRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly studyId: string;
+  readonly protocolId: string;
+  readonly code: string;
+  readonly version: number;
+}
+
+export interface ObligationInput {
+  readonly code: string;
+  readonly mandatory: boolean;
+}
+
+export interface PlanRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly amendmentId: string;
+  readonly status: "draft" | "approved";
+  readonly obligations: readonly ObligationInput[];
+  readonly version: number;
+  readonly approvedBy: string | null;
+}
+
+export interface TaskRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly studyId: string;
+  readonly siteId: string;
+  readonly amendmentId: string;
+  readonly obligationCode: string;
+  readonly version: number;
+}
+
+export interface EvidenceRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly siteId: string;
+  readonly taskId: string;
+  readonly state: EvidenceState;
+  readonly version: number;
+  readonly submittedBy: string | null;
+  readonly reviewedBy: string | null;
+  readonly rejectionReason: string | null;
+}
+
+export interface ActivationRecord {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly studyId: string;
+  readonly siteId: string;
+  readonly amendmentId: string;
+  readonly decision: "activate" | "decline";
+  readonly readiness: "ready" | "not_ready";
+  readonly actorId: string;
+  readonly reasonCode: string;
+  readonly version: number;
+}
+
+export interface IdempotencyRecord {
+  readonly key: string;
+  readonly tenantId: string;
+  readonly outcome: string;
+  readonly entityId: string | null;
+}
+
+export interface OperationalState {
+  sequences: Record<string, number>;
+  studies: StudyRecord[];
+  sites: SiteRecord[];
+  protocols: ProtocolRecord[];
+  amendments: AmendmentRecord[];
+  plans: PlanRecord[];
+  tasks: TaskRecord[];
+  evidence: EvidenceRecord[];
+  activations: ActivationRecord[];
+  audits: AuditEvent[];
+  idempotency: IdempotencyRecord[];
+}
+
+export function emptyOperationalState(): OperationalState {
+  return {
+    sequences: {},
+    studies: [],
+    sites: [],
+    protocols: [],
+    amendments: [],
+    plans: [],
+    tasks: [],
+    evidence: [],
+    activations: [],
+    audits: [],
+    idempotency: [],
+  };
+}

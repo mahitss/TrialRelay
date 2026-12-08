@@ -84,7 +84,9 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
-M001 and M001.1 are on `main`. M002 is a Forge feasibility investigation, not a product increment. The recommendation and its limits are in [docs/milestones/M002-forge-feasibility.md](docs/milestones/M002-forge-feasibility.md).
+M003 adds a local operational core: commands, a transactional store, and a synthetic study-to-activation workflow. It is tested in this repository. It is not Forge-authenticated and not a production deployment. See [docs/milestones/M003-operational-core.md](docs/milestones/M003-operational-core.md).
+
+M002 is a Forge feasibility investigation. The recommendation and its limits are in [docs/milestones/M002-forge-feasibility.md](docs/milestones/M002-forge-feasibility.md).
 
 M001 is the engineering foundation.
 

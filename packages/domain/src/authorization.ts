@@ -11,7 +11,14 @@ export type ActorType = (typeof actorTypes)[number];
 
 export const permissions = [
   "study:read",
+  "study:create",
   "site:read",
+  "site:register",
+  "protocol:register",
+  "amendment:register",
+  "plan:write",
+  "plan:approve",
+  "task:generate",
   "evidence:submit",
   "evidence:accept",
   "evidence:reject",
@@ -21,6 +28,8 @@ export type Permission = (typeof permissions)[number];
 
 export const roles = [
   "study_reader",
+  "study_operator",
+  "site_registrar",
   "site_contributor",
   "evidence_reviewer",
   "activation_authority",
@@ -28,6 +37,14 @@ export const roles = [
 export type Role = (typeof roles)[number];
 
 const humanOnlyPermissions: ReadonlySet<Permission> = new Set([
+  "study:create",
+  "site:register",
+  "protocol:register",
+  "amendment:register",
+  "plan:write",
+  "plan:approve",
+  "task:generate",
+  "evidence:submit",
   "evidence:accept",
   "evidence:reject",
   "site:activate",
@@ -43,6 +60,16 @@ const siteScopedPermissions: ReadonlySet<Permission> = new Set([
 
 const rolePermissionMap: Record<Role, readonly Permission[]> = {
   study_reader: ["study:read"],
+  study_operator: [
+    "study:read",
+    "study:create",
+    "protocol:register",
+    "amendment:register",
+    "plan:write",
+    "plan:approve",
+    "task:generate",
+  ],
+  site_registrar: ["site:register", "site:read"],
   site_contributor: ["site:read", "evidence:submit"],
   evidence_reviewer: ["site:read", "evidence:accept", "evidence:reject"],
   activation_authority: ["site:read", "site:activate"],

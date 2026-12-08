@@ -1,0 +1,14 @@
+{
+  "name": "@trialrelay/infrastructure",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Local persistence for the TrialRelay operational core. Not a Forge store.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@trialrelay/application": "workspace:*"
+  }
+}
