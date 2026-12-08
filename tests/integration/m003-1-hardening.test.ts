@@ -364,7 +364,7 @@ test("json files are validated and a failed write restores memory", async () => 
   writeFileSync(file, JSON.stringify({ schemaVersion: 1, state: {} }));
   assert.throws(() => openJsonDatabase(file), /invalid_operational_file:state/);
   writeFileSync(file, JSON.stringify({ schemaVersion: 99, state: emptyOperationalState() }));
-  assert.throws(() => openJsonDatabase(file), /invalid_operational_file:schema_version/);
+  assert.throws(() => openJsonDatabase(file), /migration_plan:migration_gap/);
   assert.equal(readFileSync(file, "utf8").includes("99"), true);
 
   const fresh = path.join(directory, "missing.json");

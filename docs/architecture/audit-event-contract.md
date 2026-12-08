@@ -22,6 +22,12 @@ History reads are ordered by timestamp and then event id. An application-level a
 
 A duplicate event id throws and rolls the transaction back. On load, an audit record must have valid identifier formats and a real UTC timestamp. It does not have to point at an entity that is still present. Actor and target tokens are historical identifiers. A later lifecycle change does not make an old audit row invalid.
 
+## Local hash chain
+
+Each append computes `SHA-256` over the canonical JSON of the event fields plus the previous hash. The genesis input is the label `trialrelay-audit-genesis-v1`. The service stores the link. Callers cannot pass a previous hash or a digest. Load checks order, links, and digests. A modified, missing, reordered, or relinked event fails validation.
+
+This detects changes relative to that genesis. It does not stop someone who replaces the file and recomputes every link. It is not immutable, tamper-proof, non-repudiable, or independently authenticated.
+
 Denied, conflict, duplicate, and invalid-transition outcomes are audited inside the transaction when the trusted context itself is valid. A request that fails field validation is rejected before that transaction, so it leaves no audit row.
 
 ## Not claimed

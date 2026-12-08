@@ -42,6 +42,8 @@ M003.1 control, local only: the service authorizes first. The key then has to ma
 
 M003.2 adds a second check: a file is not loaded unless every record, relationship, and sequence passes the state validator, and a command body is not executed unless its fields match the request grammar. M003.1 did not deeply validate nested records.
 
+M003.3 adds a local audit hash chain and refuses to replace a JSON file until the temporary copy validates. A failed write does not return a successful command. The chain does not protect a file that is replaced wholesale.
+
 ## External API failures
 
 Abuse: a failed or partial call to Jira, Forge storage, or a future sponsor system is treated as success, or a retry duplicates the business effect.

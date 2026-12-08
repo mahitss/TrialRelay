@@ -1,12 +1,11 @@
-import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import path from "node:path";
-
 import type { AuditEvent } from "@trialrelay/domain";
 import type { OperationalDatabase, UnitOfWork } from "@trialrelay/application";
 import {
   emptyOperationalState,
+  extendAuditChain,
+  planMigrations,
   validateOperationalState,
+  type OperationalMigration,
   type ActivationRecord,
   type AmendmentRecord,
   type EvidenceRecord,
@@ -18,6 +17,14 @@ import {
   type StudyRecord,
   type TaskRecord,
 } from "@trialrelay/application";
+
+import {
+  commitOperationalFile,
+  diagnosePersistence,
+  ensureDirectory,
+  nodeFileStore,
+  type FileStore,
+} from "./file-store.ts";
 
 /**
  * Single-process compare-and-set. Commands run one at a time.
@@ -72,46 +79,27 @@ export const OPERATIONAL_SCHEMA_VERSION = 1;
 export const STATE_VALIDATOR_VERSION = 1;
 export const SUPPORTED_SCHEMA_VERSIONS = [OPERATIONAL_SCHEMA_VERSION] as const;
 
-export interface OperationalMigration {
-  readonly fromVersion: number;
-  readonly toVersion: number;
-  apply(state: unknown): unknown;
-}
-
 /** No historical migration exists. Tests may pass a fixture migration. */
 export const operationalMigrations: readonly OperationalMigration[] = [];
 
-export function openJsonDatabase(filePath: string): TransactionalDatabase {
-  mkdirSync(path.dirname(filePath), { recursive: true });
-  let initial = emptyOperationalState();
-  try {
-    initial = readOperationalFile(readFileSync(filePath, "utf8"));
-  } catch (error) {
-    if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") {
-      throw error;
-    }
+export type { OperationalMigration };
+
+export function openJsonDatabase(
+  filePath: string,
+  store: FileStore = nodeFileStore(),
+): TransactionalDatabase {
+  ensureDirectory(filePath);
+  const diagnosis = diagnosePersistence(filePath, store, validateRaw);
+  if (diagnosis.action === "blocked") {
+    throw new Error(`persistence_recovery:${diagnosis.code}`);
   }
+  const initial =
+    diagnosis.action === "load" ? readOperationalFile(diagnosis.raw) : emptyOperationalState();
   return new TransactionalDatabase(initial, (state) => {
-    const temporary = `${filePath}.${String(process.pid)}.${randomUUID()}.tmp`;
-    try {
-      writeFileSync(
-        temporary,
-        JSON.stringify({
-          schemaVersion: OPERATIONAL_SCHEMA_VERSION,
-          validatorVersion: STATE_VALIDATOR_VERSION,
-          state,
-        }),
-        "utf8",
-      );
-      renameSync(temporary, filePath);
-    } catch (error) {
-      try {
-        unlinkSync(temporary);
-      } catch {
-        // The temporary file may not exist if the write itself failed.
-      }
-      throw error;
-    }
+    const validated = requireOperationalState(state);
+    commitOperationalFile(filePath, serializeOperationalState(validated), store, validateRaw, {
+      backup: false,
+    });
   });
 }
 
@@ -119,6 +107,41 @@ export function readOperationalFile(
   raw: string,
   migrations: readonly OperationalMigration[] = operationalMigrations,
 ): OperationalState {
+  const parsed = parseEnvelope(raw);
+  const schemaVersion = parsed["schemaVersion"];
+  if (typeof schemaVersion !== "number") {
+    throw new Error("invalid_operational_file:schema_version");
+  }
+  let state: unknown = parsed["state"];
+  if (schemaVersion !== OPERATIONAL_SCHEMA_VERSION) {
+    const plan = planMigrations(schemaVersion, OPERATIONAL_SCHEMA_VERSION, migrations);
+    for (const step of plan.steps) {
+      try {
+        state = step.apply(state);
+      } catch {
+        throw new Error("invalid_operational_file:migration_failed");
+      }
+    }
+    const migrated = requireOperationalState(state);
+    const serialized = serializeOperationalState(migrated);
+    const roundTrip = parseEnvelope(serialized);
+    return requireOperationalState(roundTrip["state"]);
+  }
+  return requireOperationalState(state);
+}
+
+export function migrateOperationalFile(
+  filePath: string,
+  migrations: readonly OperationalMigration[],
+  store: FileStore = nodeFileStore(),
+): void {
+  const next = readOperationalFile(store.read(filePath).toString("utf8"), migrations);
+  commitOperationalFile(filePath, serializeOperationalState(next), store, validateRaw, {
+    backup: true,
+  });
+}
+
+function parseEnvelope(raw: string): Record<string, unknown> {
   if (raw.trim() === "") {
     throw new Error("invalid_operational_file:empty");
   }
@@ -137,33 +160,23 @@ export function readOperationalFile(
       throw new Error("invalid_operational_file:shape");
     }
   }
-  const schemaVersion = parsed["schemaVersion"];
-  if (typeof schemaVersion !== "number") {
+  if (typeof parsed["schemaVersion"] !== "number") {
     throw new Error("invalid_operational_file:schema_version");
   }
-  const validatorVersion = parsed["validatorVersion"];
-  if (validatorVersion !== undefined && validatorVersion !== STATE_VALIDATOR_VERSION) {
+  if (
+    parsed["validatorVersion"] !== undefined &&
+    parsed["validatorVersion"] !== STATE_VALIDATOR_VERSION
+  ) {
     throw new Error("invalid_operational_file:validator_version");
   }
-  let state: unknown = parsed["state"];
-  let version = schemaVersion;
-  if (version !== OPERATIONAL_SCHEMA_VERSION) {
-    const planned = [...migrations].sort((left, right) => left.fromVersion - right.fromVersion);
-    for (const migration of planned) {
-      if (migration.fromVersion !== version) {
-        continue;
-      }
-      try {
-        state = migration.apply(state);
-      } catch {
-        throw new Error("invalid_operational_file:migration_failed");
-      }
-      version = migration.toVersion;
-    }
-    if (version !== OPERATIONAL_SCHEMA_VERSION) {
-      throw new Error("invalid_operational_file:schema_version");
-    }
-  }
+  return parsed;
+}
+
+function validateRaw(raw: string): void {
+  readOperationalFile(raw);
+}
+
+function requireOperationalState(state: unknown): OperationalState {
   const validated = validateOperationalState(state);
   if (!validated.ok) {
     throw new Error(`invalid_operational_file:state:${validated.issues[0]?.code ?? "invalid"}`);
@@ -171,34 +184,12 @@ export function readOperationalFile(
   return validated.value;
 }
 
-export function migrateOperationalFile(
-  filePath: string,
-  migrations: readonly OperationalMigration[],
-): void {
-  const original = readFileSync(filePath);
-  const next = readOperationalFile(original.toString("utf8"), migrations);
-  const temporary = `${filePath}.${String(process.pid)}.${randomUUID()}.tmp`;
-  const backup = `${filePath}.bak`;
-  try {
-    writeFileSync(
-      temporary,
-      JSON.stringify({
-        schemaVersion: OPERATIONAL_SCHEMA_VERSION,
-        validatorVersion: STATE_VALIDATOR_VERSION,
-        state: next,
-      }),
-      "utf8",
-    );
-    writeFileSync(backup, original);
-    renameSync(temporary, filePath);
-  } catch (error) {
-    try {
-      unlinkSync(temporary);
-    } catch {
-      // The temporary file may already be gone.
-    }
-    throw error;
-  }
+function serializeOperationalState(state: OperationalState): string {
+  return JSON.stringify({
+    schemaVersion: OPERATIONAL_SCHEMA_VERSION,
+    validatorVersion: STATE_VALIDATOR_VERSION,
+    state,
+  });
 }
 
 export function openMemoryDatabase(): TransactionalDatabase {
@@ -245,7 +236,9 @@ class Draft implements UnitOfWork {
     if (this.state.audits.some((item) => item.eventId === event.eventId)) {
       throw new Error("duplicate_audit_event");
     }
+    const integrity = extendAuditChain(this.state.auditIntegrity, this.state.audits, event);
     this.state.audits.push(event);
+    this.state.auditIntegrity = integrity;
   }
 
   listAudits(tenantId: string, offset: number, limit: number): readonly AuditEvent[] {

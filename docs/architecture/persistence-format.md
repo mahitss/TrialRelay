@@ -1,6 +1,6 @@
 # Local persistence format
 
-Status: M003.2. This describes the JSON adapter. It is not Forge storage and not a crash-durable database.
+Status: M003.3. This describes the JSON adapter. It is not Forge storage and not a crash-durable database.
 
 ## Envelope
 
@@ -10,7 +10,11 @@ Status: M003.2. This describes the JSON adapter. It is not Forge storage and not
 
 Schema version 1 is the only supported version. Validator version 1 is the deep record check. A missing file may start empty. An existing file that fails parsing or validation throws, and the adapter does not replace it with an empty database.
 
-`operationalMigrations` is empty. No earlier schema was migrated. `migrateOperationalFile` is the future path: read the original, apply ordered migrations, validate the result, write a `.bak` copy, then rename a temporary file into place. If validation or a migration throws, the original file is not replaced. The `.bak` file is a copy, not an fsync guarantee.
+`operationalMigrations` is empty. No earlier schema was migrated. `planMigrations` accepts a chain only when every version is a positive safe integer, every edge moves forward, each version has one exit, and the walk from the source reaches the supported version without extra, missing, or overshooting steps. Sorting the array is not the plan.
+
+`migrateOperationalFile` plans, runs the steps, deep-validates, serializes, and validates the serialized bytes before it writes. It writes `.bak` only when that path is absent. A failure leaves the original bytes.
+
+Ordinary saves use the same temporary-file check. On Windows, Node's `rename` does not replace an existing file, so the adapter moves the original to `.holding` and moves it back if the new name or the cleanup fails. Open loads a valid original. It deletes an invalid temporary file. It does not choose between two valid but different copies. `restoreFromBackup` copies a valid backup only when the original is missing or invalid and no other valid candidate is present.
 
 ## State checks
 
@@ -24,4 +28,4 @@ Relationships require matching tenant and study or site ownership. Duplicate ids
 
 ## Concurrency
 
-One process runs one transaction at a time. Two processes must not share the file. `rename` does not claim crash durability.
+One process runs one transaction at a time. Two processes must not share the file. The adapter does not call `fsync`. A crash can leave `.holding`, `.bak`, or a temporary file. Open fails closed when those copies disagree. Audit links are a local SHA-256 chain, documented in the audit event contract, and are not a substitute for durable storage.

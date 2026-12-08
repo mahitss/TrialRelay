@@ -11,6 +11,13 @@ The operational core needs a tenant-scoped store, optimistic versions, idempoten
 
 Use an in-process transactional store. Tests use memory. A JSON file adapter writes a versioned envelope only after the in-memory transaction succeeds. Both run one transaction at a time in a single process. A command that presents a stale version conflicts. A thrown error restores the previous memory state and does not keep the idempotency record.
 
+M003.3 replacement, which M003.2 did not do:
+
+- `planMigrations` builds the chain by matching `fromVersion` to the current version. It does not sort and skip. Versions must be positive safe integers. Edges must move forward. Duplicate outgoing edges, unused entries, gaps, cycles, and steps past the target are rejected. `operationalMigrations` stays empty.
+- A save writes a temporary file, reads it back, and validates it before the destination changes. On Windows, `rename` does not replace an existing file, so the original is moved to `.holding` and moved back if the next rename or the holding cleanup fails.
+- `.bak` is written only for an explicit migration and only when that path is absent. Open does not choose between a valid original and a different valid backup or temporary file. `restoreFromBackup` copies a valid backup only when the original is missing or invalid and no other valid candidate is present.
+- There is no fsync. Two processes must not share the file.
+
 M003.2 file rules, which M003.1 did not have:
 
 - Schema version 1 and validator version 1. An unsupported schema or validator version throws.

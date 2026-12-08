@@ -366,12 +366,7 @@ test("deep validation rejects corrupt records and preserves the file", () => {
     ]);
   });
   assert.equal(readFileSync(file, "utf8"), original);
-
-  migrateOperationalFile(file, [
-    { fromVersion: 0, toVersion: 1, apply: () => emptyOperationalState() },
-  ]);
-  assert.equal(readOperationalFile(readFileSync(file, "utf8")).studies.length, 0);
-  assert.equal(readFileSync(`${file}.bak`, "utf8"), original);
+  writeFileSync(file, envelope(emptyOperationalState()));
 
   const reloaded = app(openJsonDatabase(file));
   return reloaded

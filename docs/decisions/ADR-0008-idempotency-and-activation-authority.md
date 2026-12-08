@@ -28,6 +28,8 @@ The fingerprint is canonical JSON. Object keys are sorted recursively. Array ord
 
 M003.2 loads an idempotency record only when its command type, canonical fingerprint, and entity reference match a record in the same tenant. The service writes that record in the same transaction as the audit event, and only after the command returns `applied`.
 
+M003.3 keeps that write in the same transaction as the audit-chain link. A thrown persistence error rolls the memory transaction back, so a failed attempt does not consume the idempotency key and does not return `applied`.
+
 ## Consequences
 
 Retries of the same authorized request stay deterministic. A reused key cannot smuggle a different command or payload. Cross-amendment activation has to be read from the activation records, not from site status alone. Forge storage still does not implement this contract.
