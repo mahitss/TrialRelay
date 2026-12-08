@@ -23,6 +23,7 @@ import {
   diagnosePersistence,
   ensureDirectory,
   nodeFileStore,
+  PersistenceCommittedError,
   type FileStore,
 } from "./file-store.ts";
 
@@ -59,11 +60,23 @@ export class TransactionalDatabase implements OperationalDatabase {
       const draft = new Draft(structuredClone(this.state), this.faults);
       try {
         const result = await work(draft);
-        this.state = draft.snapshot();
-        this.persist?.(structuredClone(this.state));
+        const committed = draft.snapshot();
+        try {
+          this.persist?.(structuredClone(committed));
+        } catch (error) {
+          if (error instanceof PersistenceCommittedError) {
+            this.state = committed;
+          } else {
+            this.state = snapshot;
+          }
+          throw error;
+        }
+        this.state = committed;
         return result;
       } catch (error) {
-        this.state = snapshot;
+        if (!(error instanceof PersistenceCommittedError)) {
+          this.state = snapshot;
+        }
         throw error;
       }
     });

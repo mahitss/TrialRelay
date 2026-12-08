@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### M003.4 — Crash-state recovery
+
+- The original file stays in `.holding` until the installed destination has been read back and validated. A commit marker records that point. Cleanup of the old copy happens only after that marker is written.
+- If cleanup fails, the command does not return `applied`, but the new bytes stay authoritative. The next open removes the leftover only when the marker matches the destination.
+- Recovery refuses to choose among valid copies that disagree. A backup is restored only by `restoreFromBackup`.
+
 ### M003.3 — Persistence integrity
 
 - Migration steps are planned before they run. The plan rejects backward edges, duplicate transitions, gaps, cycles, overshoot, and unused entries. No historical migration is registered.

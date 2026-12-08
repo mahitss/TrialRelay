@@ -3,6 +3,7 @@ export {
   diagnosePersistence,
   memoryFileStore,
   nodeFileStore,
+  PersistenceCommittedError,
   restoreFromBackup,
 } from "./file-store.ts";
 export type { FileStore, PersistenceDiagnosis } from "./file-store.ts";
