@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type { AuditEvent } from "@trialrelay/domain";
@@ -55,21 +56,58 @@ export class TransactionalDatabase implements OperationalDatabase {
   }
 }
 
+export const OPERATIONAL_SCHEMA_VERSION = 1;
+
 export function openJsonDatabase(filePath: string): TransactionalDatabase {
   mkdirSync(path.dirname(filePath), { recursive: true });
   let initial = emptyOperationalState();
   try {
-    initial = JSON.parse(readFileSync(filePath, "utf8")) as OperationalState;
+    initial = readOperationalFile(readFileSync(filePath, "utf8"));
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") {
       throw error;
     }
   }
   return new TransactionalDatabase(initial, (state) => {
-    const temporary = `${filePath}.tmp`;
-    writeFileSync(temporary, JSON.stringify(state), "utf8");
-    renameSync(temporary, filePath);
+    const temporary = `${filePath}.${String(process.pid)}.${randomUUID()}.tmp`;
+    try {
+      writeFileSync(
+        temporary,
+        JSON.stringify({ schemaVersion: OPERATIONAL_SCHEMA_VERSION, state }),
+        "utf8",
+      );
+      renameSync(temporary, filePath);
+    } catch (error) {
+      try {
+        unlinkSync(temporary);
+      } catch {
+        // The temporary file may not exist if the write itself failed.
+      }
+      throw error;
+    }
   });
+}
+
+export function readOperationalFile(raw: string): OperationalState {
+  if (raw.trim() === "") {
+    throw new Error("invalid_operational_file:empty");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("invalid_operational_file:malformed");
+  }
+  if (!isRecord(parsed)) {
+    throw new Error("invalid_operational_file:shape");
+  }
+  if (parsed["schemaVersion"] !== OPERATIONAL_SCHEMA_VERSION) {
+    throw new Error("invalid_operational_file:schema_version");
+  }
+  if (!isOperationalState(parsed["state"])) {
+    throw new Error("invalid_operational_file:state");
+  }
+  return parsed["state"];
 }
 
 export function openMemoryDatabase(): TransactionalDatabase {
@@ -111,6 +149,12 @@ class Draft implements UnitOfWork {
   listAudits(tenantId: string, offset: number, limit: number): readonly AuditEvent[] {
     return this.state.audits
       .filter((event) => event.tenantId === tenantId)
+      .slice()
+      .sort(
+        (left, right) =>
+          left.timestamp.localeCompare(right.timestamp) ||
+          left.eventId.localeCompare(right.eventId),
+      )
       .slice(offset, offset + limit);
   }
 
@@ -242,4 +286,27 @@ class Draft implements UnitOfWork {
 
 function replaceById<T extends { id: string }>(records: T[], next: T): T[] {
   return records.map((record) => (record.id === next.id ? next : record));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isOperationalState(value: unknown): value is OperationalState {
+  if (!isRecord(value) || !isRecord(value["sequences"])) {
+    return false;
+  }
+  const collections = [
+    "studies",
+    "sites",
+    "protocols",
+    "amendments",
+    "plans",
+    "tasks",
+    "evidence",
+    "activations",
+    "audits",
+    "idempotency",
+  ] as const;
+  return collections.every((name) => Array.isArray(value[name]));
 }

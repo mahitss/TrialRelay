@@ -19,6 +19,6 @@ A rejected item can be submitted again. An accepted item cannot transition again
 
 ## Required adapter behavior
 
-The adapter must compare the expected version with the stored version and record the idempotency key in the same commit as the state change. This repository does not select that store. ADR-0004 remains deferred.
+The local service compares the expected version inside the same transaction as the state change. A stale version returns `conflict` and does not write a second mutation or an idempotency record. The service key is separate from the `seenIdempotencyKeys` argument of this function: the service authorizes the caller before it treats a key as a duplicate. ADR-0004 remains deferred. Forge isolation is unverified.
 
 A unit test that calls the function twice with the same version shows both calls return `applied`. That result is evidence the function is deterministic. It is not evidence of database isolation.

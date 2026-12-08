@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### M003.1 — Security and consistency hardening
+
+- Mutating commands now authorize the caller before they consult an idempotency record. A denied replay does not return the previous entity.
+- An idempotency key is scoped to the tenant, actor, command, and a canonical request fingerprint. A different command or payload conflicts with `idempotency_key_reused`.
+- Audit timestamps come from an injected clock. An audit event that cannot be built aborts the transaction, including the business write and the idempotency record.
+- The JSON adapter rejects an existing file that is empty, malformed, or the wrong schema. A missing file may start empty. The adapter does not claim fsync or multi-process durability.
+
 ### M003 — Operational core
 
 - Added a local command service that runs a synthetic study-to-activation workflow with tenant and site checks, idempotency, version conflicts, and audit events.

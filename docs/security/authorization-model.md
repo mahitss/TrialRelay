@@ -28,7 +28,21 @@ A null context is `missing_trusted_context`. A successful result is `policy_allo
 | `evidence_reviewer`    | `site:read`, `evidence:accept`, `evidence:reject`   |
 | `activation_authority` | `site:read`, `site:activate`                        |
 
-`evidence:accept`, `evidence:reject`, and `site:activate` are refused for `ai` and `system` even if those permissions are present on the context. Other permissions still require the actor type to be recognized and the permission to be listed. `permissionsForRole` returns null for an unrecognized role. An unrecognized permission is `insufficient_permission`.
+Every mutating permission is refused for `ai` and `system` even if it is listed on the context. `permissionsForRole` returns null for an unrecognized role. An unrecognized permission is `insufficient_permission`.
+
+## Command order in the local service
+
+M003.1 checks a mutating command in this order:
+
+1. The idempotency key matches the token grammar.
+2. The trusted context is authorized for the permission against its own tenant and site. This step does not load the previous result.
+3. The target is loaded in the trusted tenant. A target in another site, or a missing target, is `not_found`.
+4. The idempotency record is compared. Only the same actor, command, and request fingerprint returns the previous result.
+5. Otherwise the mutation runs, and the business change, idempotency record, and audit event commit together.
+
+A caller who lacks the permission receives `insufficient_permission` whether or not the key already exists. The response does not include the previous entity.
+
+Every mutating permission is refused for `ai` and `system`. `createLocalTestExecutionContext` copies a fixture. It does not authenticate anyone.
 
 ## What this does not do
 

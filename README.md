@@ -84,7 +84,9 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
-M003 adds a local operational core: commands, a transactional store, and a synthetic study-to-activation workflow. It is tested in this repository. It is not Forge-authenticated and not a production deployment. See [docs/milestones/M003-operational-core.md](docs/milestones/M003-operational-core.md).
+M003.1 hardens that local core. Authorization runs before idempotency replay, keys are bound to the command and a canonical request fingerprint, audit timestamps come from an injected clock, and a corrupt JSON file is rejected instead of being treated as an empty database. See [docs/milestones/M003-1-security-consistency-hardening.md](docs/milestones/M003-1-security-consistency-hardening.md).
+
+M003 adds a local operational core: commands, a transactional store, and a synthetic study-to-activation workflow. It is tested in this repository. It is not Forge-authenticated and not a production deployment. M003 looked up an idempotency key before authorizing the caller and used a fixed audit timestamp. Those gaps are closed in M003.1, not retroactively attributed to M003. See [docs/milestones/M003-operational-core.md](docs/milestones/M003-operational-core.md).
 
 M002 is a Forge feasibility investigation. The recommendation and its limits are in [docs/milestones/M002-forge-feasibility.md](docs/milestones/M002-forge-feasibility.md).
 
@@ -99,7 +101,7 @@ Implemented:
 Not implemented:
 
 - Forge app registration, manifest modules, scopes, UI, resolvers, or storage.
-- Study, site, protocol, amendment, task, or audit persistence.
+- Forge persistence. The local adapter is a single-process memory or JSON file store. It is not Forge KVS or SQL.
 - Authentication. The domain policy can still be called with a client-supplied actor value. That is not an authorization boundary.
 - Deployment.
 

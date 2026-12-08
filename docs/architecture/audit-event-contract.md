@@ -12,6 +12,14 @@ A missing or non-token actor id is rejected. The timestamp is not generated insi
 
 `appendAuditEvent` returns a new array. It does not change the array it was given. Callers are required to keep prior events. Nothing in this package stops a later process from building a different array and calling it the log.
 
+## Local service
+
+The operational service takes a clock. Tests pass a fixed clock. `systemClock` formats the current UTC time to seconds. That clock is not Forge time.
+
+If `createAuditEvent` rejects the event, the service throws. The transaction restores the previous state, so the business write and the idempotency record are not kept. Audit events do not contain request payloads, evidence bodies, or secrets.
+
+History reads are ordered by timestamp and then event id. An application-level append is not cryptographic tamper protection.
+
 ## Not claimed
 
-No hash, signature, or chain is computed. Storage that could enforce append-only history has not been chosen.
+No hash, signature, or chain is computed. Storage that could enforce append-only history has not been chosen. M003 used a fixed timestamp and skipped an event `createAuditEvent` rejected. M003.1 does not.
