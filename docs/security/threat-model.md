@@ -36,7 +36,9 @@ Abuse: a retried request activates a site twice, accepts evidence twice, or appl
 
 M001 exposure: pure functions are idempotent only in the trivial sense that they have no side effects. They do not detect replays.
 
-Required control: each mutating command carries an idempotency key. If the first outcome is unknown, the system does not apply a second effect. Unknown replay state fails closed. Key storage and the uniqueness constraint are later work and are unverified on Forge.
+M003 stored a tenant-scoped key and could return the previous entity before the current caller was authorized.
+
+M003.1 control, local only: the service authorizes first. The key then has to match the tenant, actor, command, and canonical request fingerprint. A different command or payload returns `idempotency_key_reused` and no entity. A different tenant has a separate key namespace. A thrown error, including an audit failure or a failed JSON write, leaves no new idempotency record. This has not been verified on Forge.
 
 ## External API failures
 

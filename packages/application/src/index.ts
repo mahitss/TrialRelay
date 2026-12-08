@@ -14,7 +14,8 @@ export type {
 export { createLocalTestExecutionContext } from "./context.ts";
 export type { TrustedExecutionContext } from "./context.ts";
 export { OperationalError } from "./errors.ts";
-export { OperationalService } from "./operational-service.ts";
+export { fingerprint, OperationalService, systemClock } from "./operational-service.ts";
+export type { Clock } from "./operational-service.ts";
 export type {
   ActivationRequest,
   AmendmentRequest,

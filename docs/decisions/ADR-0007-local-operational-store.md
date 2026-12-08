@@ -9,9 +9,17 @@ The operational core needs a tenant-scoped store, optimistic versions, idempoten
 
 ## Decision
 
-Use an in-process transactional store. Tests use memory. A JSON file adapter persists the same state with a write only after commit. Both run one transaction at a time in a single process. A command that presents a stale version conflicts. A repeated idempotency key does not apply twice. A thrown error restores the previous state.
+Use an in-process transactional store. Tests use memory. A JSON file adapter writes a versioned envelope only after the in-memory transaction succeeds. Both run one transaction at a time in a single process. A command that presents a stale version conflicts. A thrown error restores the previous memory state and does not keep the idempotency record.
 
-This is not multi-process isolation, not Forge storage, and not a tamper-proof audit log.
+M003.1 file rules:
+
+- A missing file starts as an empty database.
+- An existing file that is empty, malformed, the wrong shape, or a schema version other than 1 throws. The file is left in place.
+- Writes use a unique temporary name and then `rename`. A leftover temporary file is not loaded.
+- If the write throws, memory returns to the snapshot taken at the start of the transaction.
+- `rename` is not an fsync, and the adapter does not claim crash durability. Two processes must not share one file.
+
+This is not multi-process isolation, not Forge storage, and not a tamper-proof audit log. ADR-0004 remains deferred.
 
 ## Consequences
 

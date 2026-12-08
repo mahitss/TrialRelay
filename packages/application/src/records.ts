@@ -88,8 +88,13 @@ export interface ActivationRecord {
 export interface IdempotencyRecord {
   readonly key: string;
   readonly tenantId: string;
+  readonly actorId: string;
+  readonly commandType: string;
+  readonly fingerprint: string;
   readonly outcome: string;
   readonly entityId: string | null;
+  readonly correlationId: string;
+  readonly createdAt: string;
 }
 
 export interface OperationalState {
