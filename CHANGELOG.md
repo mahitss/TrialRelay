@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### M002.4 — Authorization and evidence concurrency contracts
+
+- Added a policy check for a server-supplied command context. The success result is `policy_allowed`, not authentication.
+- Added a versioned evidence decision and an audit-event value. Neither one locks storage or builds a hash chain.
+
+### M002.3 — Forge-independent architecture
+
+- Documented the minimum domain model, evidence lifecycle, readiness invariants, and tenant boundary.
+- `evidenceSatisfiesObligation` is true only for `accepted` evidence. `draft` and `under_review` were not added to the state machine.
+
+### M002.2 — Development environment blocked
+
+- `forge whoami` reported not logged in. `forge login` exited 1 because this session cannot show interactive prompts.
+- No app was registered and no live resolver or packaging check was run.
+
+### M002.1 — Forge live validation, partial
+
+- Installed the Forge CLI from the public npm registry. Live login, lint, storage, and packaging were not run.
+- Added a local diagnostic that ignores client identity fields and does not grant readiness. It is not a Forge invocation.
+- Renamed the fixture result so passing preconditions are not described as human authorization or an applied effect.
+- Merged that correction into the M002.1 branch. Live Forge validation is still not established.
+
 ### M002 — Forge feasibility
 
 - Documented runtime, identity, tenant, storage, host, and cost findings from Atlassian documentation retrieved on 2026-12-07.

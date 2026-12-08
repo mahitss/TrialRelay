@@ -41,6 +41,15 @@ export function applyEvidenceOperation(state: unknown, operation: unknown): Resu
   return ok(next);
 }
 
+/**
+ * Only accepted evidence can satisfy an obligation.
+ * Submitted, rejected, and absent evidence do not.
+ * Any other value fails closed. This does not review or authenticate anything.
+ */
+export function evidenceSatisfiesObligation(state: unknown): boolean {
+  return state === "accepted";
+}
+
 function nextEvidenceState(
   state: EvidenceState,
   operation: EvidenceOperation,

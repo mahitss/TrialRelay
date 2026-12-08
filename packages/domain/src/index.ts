@@ -1,3 +1,18 @@
+export { appendAuditEvent, createAuditEvent } from "./audit.ts";
+export type { AuditEvent, AuditEventInput, AuditOutcome } from "./audit.ts";
+export { auditOutcomes } from "./audit.ts";
+
+export { authorizeTrustedCommand, permissionsForRole } from "./authorization.ts";
+export type {
+  ActorType,
+  CommandTarget,
+  Permission,
+  PolicyAllowance,
+  Role,
+  TrustedCommandContext,
+} from "./authorization.ts";
+export { actorTypes, permissions, roles } from "./authorization.ts";
+
 export { decideActivation } from "./activation.ts";
 export type {
   ActivationDecision,
@@ -6,7 +21,10 @@ export type {
   ActorKind,
 } from "./activation.ts";
 
-export { applyEvidenceOperation } from "./evidence.ts";
+export { decideVersionedEvidenceCommand } from "./evidence-command.ts";
+export type { VersionedEvidenceCommand, VersionedEvidenceDecision } from "./evidence-command.ts";
+
+export { applyEvidenceOperation, evidenceSatisfiesObligation } from "./evidence.ts";
 export type { EvidenceOperation, EvidenceState } from "./evidence.ts";
 export { evidenceOperations, evidenceStates } from "./evidence.ts";
 
