@@ -19,12 +19,14 @@ A null context is `missing_trusted_context`. A successful result is `policy_allo
 
 ## Permissions
 
-| Role                   | Permissions                                       |
-| ---------------------- | ------------------------------------------------- |
-| `study_reader`         | `study:read`                                      |
-| `site_contributor`     | `site:read`, `evidence:submit`                    |
-| `evidence_reviewer`    | `site:read`, `evidence:accept`, `evidence:reject` |
-| `activation_authority` | `site:read`, `site:activate`                      |
+| Role                   | Permissions                                         |
+| ---------------------- | --------------------------------------------------- |
+| `study_reader`         | `study:read`                                        |
+| `study_operator`       | study, protocol, amendment, plan, and task commands |
+| `site_registrar`       | `site:register`, `site:read`                        |
+| `site_contributor`     | `site:read`, `evidence:submit`                      |
+| `evidence_reviewer`    | `site:read`, `evidence:accept`, `evidence:reject`   |
+| `activation_authority` | `site:read`, `site:activate`                        |
 
 `evidence:accept`, `evidence:reject`, and `site:activate` are refused for `ai` and `system` even if those permissions are present on the context. Other permissions still require the actor type to be recognized and the permission to be listed. `permissionsForRole` returns null for an unrecognized role. An unrecognized permission is `insufficient_permission`.
 

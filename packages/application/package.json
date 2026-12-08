@@ -1,0 +1,14 @@
+{
+  "name": "@trialrelay/application",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "TrialRelay command services. Trusted context is supplied by an adapter, not by a client payload.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@trialrelay/domain": "workspace:*"
+  }
+}

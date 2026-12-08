@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M003 — Operational core
+
+- Added a local command service that runs a synthetic study-to-activation workflow with tenant and site checks, idempotency, version conflicts, and audit events.
+- Persistence is an in-process store with an optional JSON file. Forge storage is still deferred.
+
 ### M002.5 — Security audit remediation
 
 - Site-scoped permissions now fail closed when the site is missing.
