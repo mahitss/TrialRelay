@@ -70,6 +70,20 @@ M001 exposure: the domain grammar accepts only token-shaped ids and requirement 
 
 Required control: schemas and code review reject fields whose purpose is to hold participant-identifiable information. Logs avoid raw payloads. Support bundles use synthetic reproductions. This repository does not claim a privacy regulation compliance program.
 
+## M002.3 additions
+
+These rows are Forge-independent. None of them was executed on a live app. "Required mitigation" is not a claim that the mitigation exists, except where the code column says so.
+
+| Threat                          | Scenario                                                 | Impact                                   | Mitigation that exists                                                                   | Still missing                                                                   | How to verify later                               |
+| ------------------------------- | -------------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Cross-site leakage              | Site A's evidence is read as site B's inside one tenant. | Wrong site looks ready.                  | Site ids exist. No site check.                                                           | Server-side site match on every read.                                           | Two site ids, one tenant, expect denial. Not run. |
+| Client-controlled authorization | Payload actor or tenant is copied into the policy call.  | Forged activation or tenant.             | Readiness ignores actor. `decideActivation` still trusts the actor argument it receives. | Resolver must not pass payload identity.                                        | Live resolver test. Not run.                      |
+| Duplicate submission            | `submit` is repeated from `submitted`.                   | A second submission looks new.           | `invalid_transition`.                                                                    | Idempotency key for the command.                                                | Store test. Not run.                              |
+| Concurrent review               | Two callers accept the same `submitted` item.            | Both receive `accepted`.                 | None. The pure function has no lock. A unit test records that both calls succeed.        | Compare-and-set in a store.                                                     | Two overlapping writes. Not run.                  |
+| Missing obligations             | A plan with no requirements is treated as ready.         | Activation without work.                 | Empty plan is `not_ready`.                                                               | Generation of tasks from a real plan.                                           | Already unit-tested for the empty list.           |
+| Privilege escalation            | A contributor accept path is reused for activation.      | One role performs another role's action. | Separate functions. No roles are stored.                                                 | Server role check per operation.                                                | Not run.                                          |
+| Audit rewrite                   | A later write changes history.                           | Review trail is false.                   | No audit store.                                                                          | Append-only application rule plus a tested store constraint. Not cryptographic. | Not run.                                          |
+
 ## Out of scope for this threat model
 
 - Atlassian platform vulnerabilities and the security of Forge's multi-tenant infrastructure.
