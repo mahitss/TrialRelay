@@ -33,6 +33,14 @@ const humanOnlyPermissions: ReadonlySet<Permission> = new Set([
   "site:activate",
 ]);
 
+const siteScopedPermissions: ReadonlySet<Permission> = new Set([
+  "site:read",
+  "evidence:submit",
+  "evidence:accept",
+  "evidence:reject",
+  "site:activate",
+]);
+
 const rolePermissionMap: Record<Role, readonly Permission[]> = {
   study_reader: ["study:read"],
   site_contributor: ["site:read", "evidence:submit"],
@@ -42,6 +50,7 @@ const rolePermissionMap: Record<Role, readonly Permission[]> = {
 
 const actorTypeSet: ReadonlySet<string> = new Set(actorTypes);
 const permissionSet: ReadonlySet<string> = new Set(permissions);
+const roleSet: ReadonlySet<string> = new Set(roles);
 const TOKEN = /^[a-z][a-z0-9_:-]{7,63}$/;
 
 export interface TrustedCommandContext {
@@ -65,8 +74,15 @@ export interface PolicyAllowance {
   readonly permission: Permission;
 }
 
-export function permissionsForRole(role: Role): readonly Permission[] {
+export function permissionsForRole(role: string): readonly Permission[] | null {
+  if (!isRole(role)) {
+    return null;
+  }
   return rolePermissionMap[role];
+}
+
+function isRole(value: string): value is Role {
+  return roleSet.has(value);
 }
 
 export function authorizeTrustedCommand(
@@ -84,7 +100,7 @@ export function authorizeTrustedCommand(
 
   if (!isToken(context.commandId) || !isToken(context.correlationId)) {
     return err(
-      "invalid_actor",
+      "invalid_command",
       "Command and correlation identifiers must be server-issued tokens.",
     );
   }
@@ -115,11 +131,12 @@ export function authorizeTrustedCommand(
     return err("tenant_mismatch", "The trusted tenant does not match the target tenant.");
   }
 
-  if (target.siteId !== null) {
+  if (siteScopedPermissions.has(permission) || target.siteId !== null) {
     const contextSite = context.siteId === null ? null : parseSiteId(context.siteId);
-    const targetSite = parseSiteId(target.siteId);
+    const targetSite = target.siteId === null ? null : parseSiteId(target.siteId);
     if (
       contextSite === null ||
+      targetSite === null ||
       !contextSite.ok ||
       !targetSite.ok ||
       contextSite.value !== targetSite.value
