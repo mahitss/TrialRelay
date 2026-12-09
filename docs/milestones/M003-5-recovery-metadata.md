@@ -1,6 +1,6 @@
 # M003.5 — Recovery metadata
 
-Status: Implemented on `fix/m003-5-recovery-metadata`. Not merged by the implementation agent. Not deployed. Not verified on Forge.
+Status: Merged as pull request #16, commit `06174e9be6014f017369b1ae5db013dbefedb067`. Not deployed. Not verified on Forge.
 
 Base: `main` at `c58e0cfbe057dc403d2e74eb55fadbc18a69d453` (M003.4, pull request #15, merged). CI on that main commit succeeded in run `48137380324`.
 

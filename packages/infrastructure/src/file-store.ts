@@ -122,6 +122,10 @@ export function diagnosePersistence(
     return blocked("multiple_candidates", "More than one valid temporary file is present.");
   }
   const validTemp = validTemps[0];
+  const classifiedTemps = tempBodies.map((candidate) => ({
+    path: candidate.path,
+    body: classify(store, candidate.path, validate),
+  }));
   const marker = readMarker(store, filePath);
   if (marker.kind === "malformed") {
     return blocked("commit_marker_malformed", "The commit marker cannot be read as a digest.");
@@ -145,30 +149,60 @@ export function diagnosePersistence(
   }
   const committed = marker.kind === "hash" && original.valid && original.raw !== undefined;
   if (committed && original.raw !== undefined) {
-    if (validTemp !== undefined && validTemp.body.raw !== original.raw) {
+    const holdingClass = classify(store, holdingPath(filePath), validate);
+    const restoreClass = classify(store, restorePath(filePath), validate);
+    const backupClass = classify(store, backupPath(filePath), validate);
+    if (
+      classifiedTemps.some(
+        (candidate) => candidate.body.kind === "invalid" || candidate.body.kind === "unreadable",
+      )
+    ) {
+      return blocked(
+        "recovery_candidate_conflict",
+        "An unresolved temporary file remains beside the committed destination.",
+      );
+    }
+    if (
+      classifiedTemps.some(
+        (candidate) => candidate.body.kind === "valid" && candidate.body.raw !== original.raw,
+      )
+    ) {
       return blocked(
         "recovery_candidate_conflict",
         "A temporary file differs from the committed destination.",
       );
     }
-    if (restore.valid && restore.raw !== original.raw) {
+    if (restoreClass.kind === "invalid" || restoreClass.kind === "unreadable") {
+      return blocked(
+        "recovery_candidate_conflict",
+        "An unresolved restore candidate remains beside the committed destination.",
+      );
+    }
+    if (restoreClass.kind === "valid" && restoreClass.raw !== original.raw) {
       return blocked(
         "recovery_candidate_conflict",
         "A restore candidate differs from the committed destination.",
       );
     }
-    if (backup.valid && backup.raw !== original.raw) {
+    if (backupClass.kind === "invalid" || backupClass.kind === "unreadable") {
+      return blocked("corrupt_backup", "A backup exists and does not validate.");
+    }
+    if (backupClass.kind === "valid" && backupClass.raw !== original.raw) {
       return blocked("backup_mismatch", "The backup and the committed destination differ.");
     }
-    if (holding.present && !holding.valid) {
+    if (holdingClass.kind === "invalid" || holdingClass.kind === "unreadable") {
       return blocked("corrupt_holding", "A holding file exists and does not validate.");
     }
-    const leftovers = [
-      ...temps.map((candidate) => candidate),
-      holdingPath(filePath),
-      restorePath(filePath),
-    ].filter((candidate) => store.exists(candidate));
-    for (const candidate of leftovers) {
+    const allowlist = classifiedTemps
+      .filter((candidate) => candidate.body.kind === "valid" && candidate.body.raw === original.raw)
+      .map((candidate) => candidate.path);
+    if (holdingClass.kind === "valid") {
+      allowlist.push(holdingPath(filePath));
+    }
+    if (restoreClass.kind === "valid" && restoreClass.raw === original.raw) {
+      allowlist.push(restorePath(filePath));
+    }
+    for (const candidate of allowlist) {
       try {
         store.remove(candidate);
       } catch {
@@ -180,7 +214,7 @@ export function diagnosePersistence(
         store.remove(commitPath(filePath));
       }
     } catch {
-      return blocked("cleanup_failed", "The commit marker could not be removed.");
+      return { action: "load", raw: original.raw };
     }
     return { action: "load", raw: original.raw };
   }
@@ -211,6 +245,12 @@ export function diagnosePersistence(
     }
     if (restore.present && !restore.valid) {
       return blocked("abandoned_restore", "An uncommitted restore candidate does not validate.");
+    }
+    if (classifiedTemps.some((candidate) => candidate.body.kind === "unreadable")) {
+      return blocked(
+        "recovery_candidate_conflict",
+        "An unreadable temporary file remains beside the destination.",
+      );
     }
     for (const candidate of [...temps, holdingPath(filePath), restorePath(filePath)]) {
       if (!store.exists(candidate)) {
@@ -362,12 +402,9 @@ export function restoreFromBackup(
     throw new Error("persistence_recovery:restore_refused");
   }
   const base = path.basename(filePath);
-  const validTemp = names
-    .filter((name) => name.startsWith(`${base}.`) && name.endsWith(".tmp"))
-    .map((name) => path.join(path.dirname(filePath), name))
-    .some((candidate) => inspect(store, candidate, validate).valid);
+  const anyTemp = names.some((name) => name.startsWith(`${base}.`) && name.endsWith(".tmp"));
   if (
-    validTemp ||
+    anyTemp ||
     inspect(store, holdingPath(filePath), validate).present ||
     inspect(store, restorePath(filePath), validate).present ||
     store.exists(commitPath(filePath))
@@ -456,6 +493,30 @@ function rollbackUncommitted(store: FileStore, filePath: string, holding: string
     store.remove(restore);
   } catch {
     // The original is back. The uncommitted candidate remains for recovery.
+  }
+}
+
+type CandidateClass =
+  | { readonly kind: "absent" }
+  | { readonly kind: "valid"; readonly raw: string }
+  | { readonly kind: "invalid"; readonly raw: string }
+  | { readonly kind: "unreadable" };
+
+function classify(store: FileStore, filePath: string, validate: RawValidator): CandidateClass {
+  if (!store.exists(filePath)) {
+    return { kind: "absent" };
+  }
+  let raw: string;
+  try {
+    raw = store.read(filePath).toString("utf8");
+  } catch {
+    return { kind: "unreadable" };
+  }
+  try {
+    validate(raw);
+    return { kind: "valid", raw };
+  } catch {
+    return { kind: "invalid", raw };
   }
 }
 
