@@ -1,6 +1,6 @@
 # M003.4 — Crash-state recovery
 
-Status: Implemented on `feat/m003-4-crash-recovery`. Not merged by the implementation agent. Not deployed. Not verified on Forge.
+Status: Merged as pull request #15, commit `c58e0cfbe057dc403d2e74eb55fadbc18a69d453`. Not deployed. Not verified on Forge.
 
 Base: `main` at `813eaabf09affaf38e7ef406143c67c9ba1ecd52` (M003.3, pull request #14, merged). CI on that main commit succeeded in run `48127611005`.
 

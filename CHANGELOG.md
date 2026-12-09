@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### M003.5 — Recovery metadata
+
+- A commit marker that is missing, malformed, mismatched, or left without a destination no longer selects a database. Differing candidates are not deleted just because a marker exists.
+- `restoreFromBackup` installs the backup through the same temporary-file and commit protocol as an ordinary save. A failure before the commit marker preserves the previous destination and the backup.
+- A failed directory listing is a blocked recovery, not an empty candidate list.
+
 ### M003.4 — Crash-state recovery
 
 - The original file stays in `.holding` until the installed destination has been read back and validated. A commit marker records that point. Cleanup of the old copy happens only after that marker is written.

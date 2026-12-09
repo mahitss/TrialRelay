@@ -84,7 +84,9 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
-M003.4 keeps the previous JSON file until the replacement has been read back and validated. See [docs/milestones/M003-4-crash-recovery.md](docs/milestones/M003-4-crash-recovery.md). This is not crash-proof storage.
+M003.5 refuses to load a database when the commit marker is malformed, mismatched, or orphaned, and it restores a backup through the same commit protocol as a normal save. See [docs/milestones/M003-5-recovery-metadata.md](docs/milestones/M003-5-recovery-metadata.md).
+
+M003.4 keeps the previous JSON file until the replacement has been read back and validated. It is merged as pull request #15, commit `c58e0cfbe057dc403d2e74eb55fadbc18a69d453`. See [docs/milestones/M003-4-crash-recovery.md](docs/milestones/M003-4-crash-recovery.md). This is not crash-proof storage.
 
 M003.3 plans migrations before they run and checks a local SHA-256 audit chain. It is merged as pull request #14, commit `813eaabf09affaf38e7ef406143c67c9ba1ecd52`. See [docs/milestones/M003-3-persistence-integrity.md](docs/milestones/M003-3-persistence-integrity.md). The chain is not tamper-proof against someone who rewrites the whole file.
 

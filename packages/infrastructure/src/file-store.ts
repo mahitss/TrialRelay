@@ -102,7 +102,7 @@ export function diagnosePersistence(
     names = store.list(path.dirname(filePath));
   } catch {
     return blocked(
-      "list_failed",
+      "recovery_candidate_listing_failed",
       "The directory listing failed, so candidates could not be compared.",
     );
   }
@@ -122,9 +122,47 @@ export function diagnosePersistence(
     return blocked("multiple_candidates", "More than one valid temporary file is present.");
   }
   const validTemp = validTemps[0];
-  const committed =
-    original.valid && original.raw !== undefined && markerMatches(store, filePath, original.raw);
+  const marker = readMarker(store, filePath);
+  if (marker.kind === "malformed") {
+    return blocked("commit_marker_malformed", "The commit marker cannot be read as a digest.");
+  }
+  if (marker.kind === "hash" && !original.present) {
+    return blocked("commit_marker_orphaned", "A commit marker exists without a destination.");
+  }
+  if (marker.kind === "hash" && original.present && !original.valid) {
+    return blocked(
+      "commit_state_ambiguous",
+      "A commit marker exists beside an invalid destination.",
+    );
+  }
+  if (
+    marker.kind === "hash" &&
+    original.valid &&
+    original.raw !== undefined &&
+    marker.value !== sha256(Buffer.from(original.raw, "utf8"))
+  ) {
+    return blocked("commit_marker_mismatch", "The commit marker does not match the destination.");
+  }
+  const committed = marker.kind === "hash" && original.valid && original.raw !== undefined;
   if (committed && original.raw !== undefined) {
+    if (validTemp !== undefined && validTemp.body.raw !== original.raw) {
+      return blocked(
+        "recovery_candidate_conflict",
+        "A temporary file differs from the committed destination.",
+      );
+    }
+    if (restore.valid && restore.raw !== original.raw) {
+      return blocked(
+        "recovery_candidate_conflict",
+        "A restore candidate differs from the committed destination.",
+      );
+    }
+    if (backup.valid && backup.raw !== original.raw) {
+      return blocked("backup_mismatch", "The backup and the committed destination differ.");
+    }
+    if (holding.present && !holding.valid) {
+      return blocked("corrupt_holding", "A holding file exists and does not validate.");
+    }
     const leftovers = [
       ...temps.map((candidate) => candidate),
       holdingPath(filePath),
@@ -293,7 +331,10 @@ export function commitOperationalFile(
   } catch (error) {
     if (
       error instanceof PersistenceCommittedError ||
-      (error instanceof Error && error.message === "holding_exists")
+      (error instanceof Error &&
+        (error.message === "holding_exists" ||
+          error.message === "commit_marker_malformed" ||
+          error.message === "commit_marker_mismatch"))
     ) {
       throw error;
     }
@@ -306,27 +347,41 @@ export function restoreFromBackup(
   store: FileStore,
   validate: RawValidator,
 ): void {
+  let names: string[];
+  try {
+    names = store.list(path.dirname(filePath));
+  } catch {
+    throw new Error("persistence_recovery:recovery_candidate_listing_failed");
+  }
   const backup = inspect(store, backupPath(filePath), validate);
   const original = inspect(store, filePath, validate);
   if (!backup.valid || backup.raw === undefined) {
-    throw new Error("persistence_recovery:corrupt_backup");
+    throw new Error("persistence_recovery:backup_restore_validation_failed");
   }
   if (original.valid) {
     throw new Error("persistence_recovery:restore_refused");
   }
-  const temps = temporaryPaths(filePath, store).filter(
-    (candidate) => inspect(store, candidate, validate).valid,
-  );
+  const base = path.basename(filePath);
+  const validTemp = names
+    .filter((name) => name.startsWith(`${base}.`) && name.endsWith(".tmp"))
+    .map((name) => path.join(path.dirname(filePath), name))
+    .some((candidate) => inspect(store, candidate, validate).valid);
   if (
-    temps.length > 0 ||
+    validTemp ||
     inspect(store, holdingPath(filePath), validate).present ||
     inspect(store, restorePath(filePath), validate).present ||
     store.exists(commitPath(filePath))
   ) {
-    throw new Error("persistence_recovery:recovery_conflict");
+    throw new Error("persistence_recovery:backup_restore_conflict");
   }
-  store.write(filePath, Buffer.from(backup.raw, "utf8"));
-  validate(store.read(filePath).toString("utf8"));
+  try {
+    commitOperationalFile(filePath, backup.raw, store, validate, { backup: false });
+  } catch (error) {
+    if (error instanceof PersistenceCommittedError) {
+      throw error;
+    }
+    throw new Error("persistence_recovery:backup_restore_commit_failed", { cause: error });
+  }
 }
 
 function replaceDestination(
@@ -338,7 +393,11 @@ function replaceDestination(
   const holding = holdingPath(filePath);
   if (store.exists(commitPath(filePath)) && store.exists(filePath)) {
     const current = store.read(filePath).toString("utf8");
-    if (markerMatches(store, filePath, current)) {
+    const marker = readMarker(store, filePath);
+    if (marker.kind === "malformed") {
+      throw new Error("commit_marker_malformed");
+    }
+    if (marker.kind === "hash" && marker.value === sha256(Buffer.from(current, "utf8"))) {
       try {
         if (store.exists(holding)) {
           store.remove(holding);
@@ -348,7 +407,7 @@ function replaceDestination(
         throw new PersistenceCommittedError("persistence_committed_cleanup_failed");
       }
     } else {
-      throw new Error("holding_exists");
+      throw new Error("commit_marker_mismatch");
     }
   }
   if (store.exists(holding) || store.exists(restorePath(filePath))) {
@@ -417,18 +476,19 @@ function inspect(
   }
 }
 
-function temporaryPaths(filePath: string, store: FileStore): string[] {
-  const directory = path.dirname(filePath);
-  const base = path.basename(filePath);
-  let names: string[];
-  try {
-    names = store.list(directory);
-  } catch {
-    return [];
+function readMarker(
+  store: FileStore,
+  filePath: string,
+): { kind: "absent" } | { kind: "malformed" } | { kind: "hash"; value: string } {
+  if (!store.exists(commitPath(filePath))) {
+    return { kind: "absent" };
   }
-  return names
-    .filter((name) => name.startsWith(`${base}.`) && name.endsWith(".tmp"))
-    .map((name) => path.join(directory, name));
+  try {
+    const text = store.read(commitPath(filePath)).toString("utf8").trim();
+    return /^[a-f0-9]{64}$/.test(text) ? { kind: "hash", value: text } : { kind: "malformed" };
+  } catch {
+    return { kind: "malformed" };
+  }
 }
 
 function backupPath(filePath: string): string {
@@ -449,17 +509,6 @@ function commitPath(filePath: string): string {
 
 function sha256(value: Buffer | string): string {
   return createHash("sha256").update(value).digest("hex");
-}
-
-function markerMatches(store: FileStore, filePath: string, raw: string): boolean {
-  if (!store.exists(commitPath(filePath))) {
-    return false;
-  }
-  try {
-    return store.read(commitPath(filePath)).toString("utf8") === sha256(Buffer.from(raw, "utf8"));
-  } catch {
-    return false;
-  }
 }
 
 function removeQuietly(store: FileStore, filePath: string): void {
