@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### M003.6 — Recovery cleanup
+
+- A matching commit marker no longer deletes an invalid, unreadable, or differing candidate. Cleanup removes only an identical temporary file, an identical restore file, and a valid holding file that the replacement protocol parked.
+- The commit marker is removed only after that allowlist cleanup succeeds. If marker removal fails, startup still loads the committed destination.
+- Backup restoration treats any temporary file, including an invalid one, as a conflict and leaves both the previous destination and the backup in place.
+
 ### M003.5 — Recovery metadata
 
 - A commit marker that is missing, malformed, mismatched, or left without a destination no longer selects a database. Differing candidates are not deleted just because a marker exists.

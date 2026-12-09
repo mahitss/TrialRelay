@@ -84,7 +84,9 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
-M003.5 refuses to load a database when the commit marker is malformed, mismatched, or orphaned, and it restores a backup through the same commit protocol as a normal save. See [docs/milestones/M003-5-recovery-metadata.md](docs/milestones/M003-5-recovery-metadata.md).
+M003.6 keeps invalid recovery candidates when a commit marker matches the destination. See [docs/milestones/M003-6-recovery-cleanup.md](docs/milestones/M003-6-recovery-cleanup.md).
+
+M003.5 refuses to load a database when the commit marker is malformed, mismatched, or orphaned. It is merged as pull request #16, commit `06174e9be6014f017369b1ae5db013dbefedb067`. See [docs/milestones/M003-5-recovery-metadata.md](docs/milestones/M003-5-recovery-metadata.md).
 
 M003.4 keeps the previous JSON file until the replacement has been read back and validated. It is merged as pull request #15, commit `c58e0cfbe057dc403d2e74eb55fadbc18a69d453`. See [docs/milestones/M003-4-crash-recovery.md](docs/milestones/M003-4-crash-recovery.md). This is not crash-proof storage.
 
