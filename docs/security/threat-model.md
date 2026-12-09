@@ -46,6 +46,8 @@ M003.3 adds a local audit hash chain and refuses to replace a JSON file until th
 
 M003.4 keeps the previous file until the installed destination has been validated and marked. A valid chain does not choose which copy is authoritative. There is still no `fsync`.
 
+M003.5 blocks startup when a commit marker is malformed, mismatched, or orphaned, and it does not treat a failed directory listing as an empty set of candidates. Backup restoration uses the same commit point as an ordinary save.
+
 ## External API failures
 
 Abuse: a failed or partial call to Jira, Forge storage, or a future sponsor system is treated as success, or a retry duplicates the business effect.

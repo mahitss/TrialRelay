@@ -15,7 +15,7 @@ M003.3 replacement, which M003.2 did not do:
 
 - `planMigrations` builds the chain by matching `fromVersion` to the current version. It does not sort and skip. Versions must be positive safe integers. Edges must move forward. Duplicate outgoing edges, unused entries, gaps, cycles, and steps past the target are rejected. `operationalMigrations` stays empty.
 - A save writes a temporary file, reads it back, and validates it before the destination changes. On Windows, `rename` does not replace an existing file, so the original is moved to `.holding`. The destination is read back and validated before a `.commit` marker is written. `.holding` is removed only after that marker. M003.4 corrected M003.3, which deleted `.holding` before that validation.
-- `.bak` is written only for an explicit migration and only when that path is absent. Open does not choose between a valid original and a different valid backup or temporary file. `restoreFromBackup` copies a valid backup only when the original is missing or invalid and no other valid candidate is present.
+- `.bak` is written only for an explicit migration and only when that path is absent. Open does not choose between a valid original and a different valid backup or temporary file. `restoreFromBackup` installs a valid backup through the commit protocol only when the destination is missing or invalid and no other valid candidate or commit marker is present. A bad marker blocks startup.
 - There is no fsync. Two processes must not share the file.
 
 M003.2 file rules, which M003.1 did not have:
