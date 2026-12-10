@@ -19,14 +19,17 @@ export interface UnitOfWork {
   appendAudit(event: AuditEvent): void;
   listAudits(tenantId: string, offset: number, limit: number): readonly AuditEvent[];
   findStudy(tenantId: string, id: string): StudyRecord | null;
+  listStudies(tenantId: string): readonly StudyRecord[];
   listSites(tenantId: string, studyId: string): readonly SiteRecord[];
   findSite(tenantId: string, id: string): SiteRecord | null;
   insertStudy(record: StudyRecord): void;
   insertSite(record: SiteRecord): void;
   saveSite(record: SiteRecord): void;
   findProtocol(tenantId: string, id: string): ProtocolRecord | null;
+  listProtocols(tenantId: string, studyId: string): readonly ProtocolRecord[];
   insertProtocol(record: ProtocolRecord): void;
   findAmendment(tenantId: string, id: string): AmendmentRecord | null;
+  listAmendments(tenantId: string): readonly AmendmentRecord[];
   insertAmendment(record: AmendmentRecord): void;
   findPlan(tenantId: string, amendmentId: string): PlanRecord | null;
   insertPlan(record: PlanRecord): void;

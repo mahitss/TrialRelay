@@ -27,7 +27,7 @@ A distribution license has not been selected. Packages are marked `UNLICENSED`.
 
 ## Architecture
 
-TrialRelay is a modular monolith in one repository. Domain rules live in `packages/domain` and do not import the Forge SDK. The Forge app will live in `apps/forge-app` once it is registered. Persistence, user interface, and external integrations are not implemented.
+TrialRelay is a modular monolith in one repository. Domain rules live in `packages/domain` and do not import the Forge SDK, the UI, or the filesystem. Application commands live in `packages/application`. The local JSON adapter lives in `packages/infrastructure`. A local synthetic command center lives in `apps/command-center`. The Forge app directory stays unregistered.
 
 ```text
 trialrelay/
@@ -72,6 +72,15 @@ pnpm secrets:check
 pnpm build
 ```
 
+The local command center is a separate process and is not part of those checks beyond its tests:
+
+```bash
+$env:TRIALRELAY_DEMO="local"
+pnpm command-center
+```
+
+It listens on `127.0.0.1:4317` and writes only `.data/synthetic-demo.json`. That directory is gitignored. The process refuses to start unless `TRIALRELAY_DEMO` is `local`.
+
 `pnpm format` writes Prettier changes. Build output goes to `dist/` and is gitignored.
 
 Do not put API tokens, Forge credentials, or real study data in the worktree.
@@ -84,7 +93,9 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
-M003.7 uses one candidate classifier for startup and backup restore. An invalid temporary file blocks startup even when the destination is valid and no marker is present. See [docs/milestones/M003-7-unified-recovery.md](docs/milestones/M003-7-unified-recovery.md).
+M004 adds a local synthetic command center. It is not Forge authentication. See [docs/milestones/M004-operational-command-center.md](docs/milestones/M004-operational-command-center.md).
+
+M003.7 uses one candidate classifier for startup and backup restore. It is merged as pull request #18, commit `2a07e5be191b361733acb6285f9db6e46ef2724c`. See [docs/milestones/M003-7-unified-recovery.md](docs/milestones/M003-7-unified-recovery.md).
 
 M003.6 keeps invalid recovery candidates when a commit marker matches the destination. It is merged as pull request #17, commit `980c8a5f81c9d47af9fd11426cd8b9a15d71ad91`. See [docs/milestones/M003-6-recovery-cleanup.md](docs/milestones/M003-6-recovery-cleanup.md).
 
@@ -112,9 +123,9 @@ Implemented:
 
 Not implemented:
 
-- Forge app registration, manifest modules, scopes, UI, resolvers, or storage.
-- Forge persistence. The local adapter is a single-process memory or JSON file store. It is not Forge KVS or SQL.
-- Authentication. The domain policy can still be called with a client-supplied actor value. That is not an authorization boundary.
+- Forge app registration, manifest modules, scopes, resolvers, or storage. M002.1 remains partial. M002.2 remains blocked.
+- Forge persistence. The local adapter is a single-process memory or JSON file store. It is not Forge KVS or SQL, and it is not crash-proof.
+- Production authentication. The command center uses a named local fixture catalog. `decideActivation` still trusts the actor kind it is given.
 - Deployment.
 
 Product requirements for the later MVP are in [docs/product/requirements.md](docs/product/requirements.md). Initial repository state is in [docs/milestones/M001-reconnaissance.md](docs/milestones/M001-reconnaissance.md).

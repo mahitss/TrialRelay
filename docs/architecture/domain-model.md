@@ -1,6 +1,8 @@
 # Domain model
 
-Status: M002.3 specification. This is not a database schema and not a Forge data model. No store has been selected. Fields below are the minimum operational record. Participant-identifiable data is forbidden in every entity.
+Status: M002.3 specification, updated for the local store. This is not a Forge data model. Participant-identifiable data is forbidden in every entity.
+
+M003 stores study, site, protocol, amendment, plan, task, evidence, activation, and audit records in the local adapter. M004 reads those records through application queries. The table below still describes the domain vocabulary. A stored task does not have its own status; the evidence state is the operational view.
 
 Labels:
 

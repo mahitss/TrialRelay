@@ -1,0 +1,12 @@
+{
+  "name": "@trialrelay/command-center",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local synthetic operational command center. Not Forge authentication.",
+  "dependencies": {
+    "@trialrelay/application": "workspace:*",
+    "@trialrelay/domain": "workspace:*",
+    "@trialrelay/infrastructure": "workspace:*"
+  }
+}

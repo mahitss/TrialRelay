@@ -194,6 +194,18 @@ importers:
         specifier: ^8.74.0
         version: 8.74.0(eslint@10.16.0)(typescript@6.0.3)
 
+  apps/command-center:
+    dependencies:
+      '@trialrelay/application':
+        specifier: workspace:*
+        version: link:../../packages/application
+      '@trialrelay/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      '@trialrelay/infrastructure':
+        specifier: workspace:*
+        version: link:../../packages/infrastructure
+
   apps/forge-app: {}
 
   packages/application:

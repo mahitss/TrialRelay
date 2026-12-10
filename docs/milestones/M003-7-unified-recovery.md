@@ -1,6 +1,6 @@
 # M003.7 — Unified recovery
 
-Status: Implemented on `fix/m003-7-unified-recovery`. Not merged by the implementation agent. Not deployed. Not verified on Forge.
+Status: Merged as pull request #18, commit `2a07e5be191b361733acb6285f9db6e46ef2724c`. Not deployed. Not verified on Forge.
 
 Base: `main` at `980c8a5f81c9d47af9fd11426cd8b9a15d71ad91` (M003.6, pull request #17, merged). CI on that main commit succeeded in run `48386221958`.
 

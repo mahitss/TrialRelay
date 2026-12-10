@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TrialRelay command center</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="shell">
+      <aside>
+        <p class="mark">TrialRelay</p>
+        <p class="demo">
+          Synthetic demo mode. The server chooses the actor. This is not Forge authentication and
+          not a clinical, ethics, or regulatory decision.
+        </p>
+        <nav aria-label="Workspaces">
+          <button type="button" data-view="portfolio">Portfolio</button>
+          <button type="button" data-view="study">Study</button>
+          <button type="button" data-view="site">Site</button>
+          <button type="button" data-view="evidence">Evidence</button>
+          <button type="button" data-view="readiness">Readiness</button>
+          <button type="button" data-view="activation">Activation</button>
+          <button type="button" data-view="audit">Activity</button>
+        </nav>
+      </aside>
+      <div class="workspace">
+        <header>
+          <p id="context">Loading the synthetic study.</p>
+          <label>
+            Demo fixture
+            <select id="fixture" aria-describedby="fixture-help"></select>
+          </label>
+          <p id="fixture-help">Named fixtures only. An actor id cannot be typed here.</p>
+          <button type="button" id="reset">Reset synthetic demo</button>
+        </header>
+        <main id="main" aria-live="polite"></main>
+      </div>
+    </div>
+    <dialog id="confirm">
+      <form method="dialog">
+        <h2>Confirm operational activation</h2>
+        <p id="confirm-text"></p>
+        <p>
+          This records a coordination decision. It is not a clinical or regulatory authorization.
+        </p>
+        <button value="cancel">Cancel</button>
+        <button value="confirm" id="confirm-ok">Confirm activation</button>
+      </form>
+    </dialog>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

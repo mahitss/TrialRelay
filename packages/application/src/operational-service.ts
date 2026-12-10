@@ -9,6 +9,7 @@ import {
   parseAmendmentId,
   type AuditOutcome,
   type Permission,
+  type ReadinessBlocker,
 } from "@trialrelay/domain";
 
 import type { TrustedExecutionContext } from "./context.ts";
@@ -43,6 +44,50 @@ import type { OperationalDatabase, UnitOfWork } from "./unit-of-work.ts";
 
 const CODE = { test: (value: string): boolean => isOperationalCode(value) };
 const IDEMPOTENCY = { test: (value: string): boolean => isIdempotencyKey(value) };
+
+export interface ReadinessView {
+  readonly outcome: "ready" | "not_ready";
+  readonly blockers: readonly ReadinessBlocker[];
+  readonly optionalOutstanding: readonly { readonly key: string; readonly state: "unsatisfied" }[];
+  readonly awaitingReview: number;
+  readonly evaluatedAt: string;
+}
+
+export interface SiteExecutionView {
+  readonly site: SiteRecord;
+  readonly tasks: readonly TaskRecord[];
+  readonly evidence: readonly EvidenceRecord[];
+  readonly obligations: readonly ObligationInput[];
+  readonly activation: ActivationRecord | null;
+}
+
+export interface PortfolioSnapshot {
+  readonly studies: readonly {
+    readonly study: StudyRecord;
+    readonly siteCount: number;
+    readonly amendmentCount: number;
+    readonly outstandingTasks: number;
+    readonly awaitingReview: number;
+    readonly readySites: number;
+    readonly blockedSites: number;
+    readonly latestActivity: AuditEventView | null;
+    readonly sites: readonly {
+      readonly site: SiteRecord;
+      readonly readiness: "ready" | "not_ready";
+    }[];
+  }[];
+}
+
+export interface StudyWorkspace {
+  readonly study: StudyRecord;
+  readonly sites: readonly SiteRecord[];
+  readonly protocols: readonly ProtocolRecord[];
+  readonly amendments: readonly {
+    readonly amendment: AmendmentRecord;
+    readonly plan: PlanRecord | null;
+  }[];
+  readonly recentActivity: readonly AuditEventView[];
+}
 
 export type CommandOutcome<T> =
   | { readonly outcome: "applied"; readonly value: T }
@@ -556,7 +601,7 @@ export class OperationalService {
 
   submitEvidence(
     ctx: TrustedExecutionContext,
-    input: SubmitEvidenceRequest,
+    input: unknown,
   ): Promise<CommandOutcome<EvidenceRecord>> {
     const parsed = parseSubmitEvidenceRequest(input);
     if (!parsed.ok || carriesClientIdentity(input)) {
@@ -598,7 +643,7 @@ export class OperationalService {
 
   acceptEvidence(
     ctx: TrustedExecutionContext,
-    input: ReviewEvidenceRequest,
+    input: unknown,
   ): Promise<CommandOutcome<EvidenceRecord>> {
     const parsed = parseReviewEvidenceRequest(input, false);
     if (!parsed.ok || carriesClientIdentity(input)) {
@@ -609,7 +654,7 @@ export class OperationalService {
 
   rejectEvidence(
     ctx: TrustedExecutionContext,
-    input: ReviewEvidenceRequest,
+    input: unknown,
   ): Promise<CommandOutcome<EvidenceRecord>> {
     const parsed = parseReviewEvidenceRequest(input, true);
     if (!parsed.ok || carriesClientIdentity(input)) {
@@ -622,7 +667,7 @@ export class OperationalService {
     ctx: TrustedExecutionContext,
     siteId: string,
     amendmentId: string,
-  ): Promise<CommandOutcome<{ outcome: "ready" | "not_ready" }>> {
+  ): Promise<CommandOutcome<ReadinessView>> {
     const ids = parseSiteAndAmendment(siteId, amendmentId);
     if (ids === null) {
       return this.rejected();
@@ -647,17 +692,17 @@ export class OperationalService {
       ) {
         return this.deny(tx, ctx, "readiness", "not_found");
       }
-      const report = this.readinessFor(tx, ctx.tenantId, site.id, amendmentId, plan);
-      if (!report.ok) {
-        return this.deny(tx, ctx, "readiness", report.error.code);
+      const view = this.readinessView(tx, ctx.tenantId, site.id, amendmentId, plan);
+      if (view === null) {
+        return this.deny(tx, ctx, "readiness", "invalid_requirement");
       }
-      return { outcome: "applied", value: { outcome: report.value.outcome } };
+      return { outcome: "applied", value: view };
     });
   }
 
   activateSite(
     ctx: TrustedExecutionContext,
-    input: ActivationRequest,
+    input: unknown,
   ): Promise<CommandOutcome<ActivationRecord>> {
     const parsed = parseActivationRequest(input);
     if (!parsed.ok || carriesClientIdentity(input)) {
@@ -675,6 +720,16 @@ export class OperationalService {
       return this.rejected();
     }
     return this.activation(ctx, parsed.value, "decline");
+  }
+
+  listStudies(ctx: TrustedExecutionContext): Promise<CommandOutcome<readonly StudyRecord[]>> {
+    return this.database.transact((tx) => {
+      const allowed = this.allow(tx, ctx, "study:read", { tenantId: ctx.tenantId, siteId: null });
+      if (allowed.outcome !== "allowed") {
+        return allowed;
+      }
+      return { outcome: "applied", value: tx.listStudies(ctx.tenantId) };
+    });
   }
 
   getStudyOverview(
@@ -702,9 +757,7 @@ export class OperationalService {
     ctx: TrustedExecutionContext,
     siteId: string,
     amendmentId: string,
-  ): Promise<
-    CommandOutcome<{ tasks: readonly TaskRecord[]; evidence: readonly EvidenceRecord[] }>
-  > {
+  ): Promise<CommandOutcome<SiteExecutionView>> {
     const ids = parseSiteAndAmendment(siteId, amendmentId);
     if (ids === null) {
       return this.rejected();
@@ -727,11 +780,133 @@ export class OperationalService {
       ) {
         return this.deny(tx, ctx, "site_read", "not_found");
       }
+      const plan = tx.findPlan(ctx.tenantId, amendment.id);
       const tasks = tx.listTasks(ctx.tenantId, site.id, amendmentId);
       const evidence = tasks
         .map((task) => tx.findEvidenceForTask(ctx.tenantId, task.id))
         .filter((item): item is EvidenceRecord => item !== null);
-      return { outcome: "applied", value: { tasks, evidence } };
+      return {
+        outcome: "applied",
+        value: {
+          site,
+          tasks,
+          evidence,
+          obligations: plan?.obligations ?? [],
+          activation: tx.latestActivation(ctx.tenantId, site.id, amendmentId),
+        },
+      };
+    });
+  }
+
+  describePortfolio(ctx: TrustedExecutionContext): Promise<CommandOutcome<PortfolioSnapshot>> {
+    return this.database.transact((tx) => {
+      const allowed = this.allow(tx, ctx, "study:read", { tenantId: ctx.tenantId, siteId: null });
+      if (allowed.outcome !== "allowed") {
+        return allowed;
+      }
+      const studies = tx.listStudies(ctx.tenantId).map((study) => {
+        const sites = tx.listSites(ctx.tenantId, study.id);
+        const amendments = tx
+          .listAmendments(ctx.tenantId)
+          .filter((item) => item.studyId === study.id);
+        let outstandingTasks = 0;
+        let awaitingReview = 0;
+        let readySites = 0;
+        let blockedSites = 0;
+        const siteViews = sites.map((site) => {
+          let ready = amendments.length > 0;
+          for (const amendment of amendments) {
+            const plan = tx.findPlan(ctx.tenantId, amendment.id);
+            const tasks = tx.listTasks(ctx.tenantId, site.id, amendment.id);
+            for (const task of tasks) {
+              const evidence = tx.findEvidenceForTask(ctx.tenantId, task.id);
+              if (evidence?.state === "submitted") {
+                awaitingReview += 1;
+              }
+              if (evidence?.state !== "accepted") {
+                outstandingTasks += 1;
+              }
+            }
+            if (plan === null || plan.status !== "approved") {
+              ready = false;
+              continue;
+            }
+            const view = this.readinessView(tx, ctx.tenantId, site.id, amendment.id, plan);
+            if (view === null || view.outcome !== "ready") {
+              ready = false;
+            }
+          }
+          if (ready) {
+            readySites += 1;
+          } else {
+            blockedSites += 1;
+          }
+          return { site, readiness: ready ? ("ready" as const) : ("not_ready" as const) };
+        });
+        const activity = tx.listAudits(ctx.tenantId, 0, 100);
+        const latest = activity.length === 0 ? null : activity[activity.length - 1];
+        return {
+          study,
+          siteCount: sites.length,
+          amendmentCount: amendments.length,
+          outstandingTasks,
+          awaitingReview,
+          readySites,
+          blockedSites,
+          latestActivity: latest ?? null,
+          sites: siteViews,
+        };
+      });
+      return { outcome: "applied", value: { studies } };
+    });
+  }
+
+  getStudyWorkspace(
+    ctx: TrustedExecutionContext,
+    studyId: string,
+  ): Promise<CommandOutcome<StudyWorkspace>> {
+    const id = parseStudyIdArgument(studyId);
+    if (id === null) {
+      return this.rejected();
+    }
+    return this.database.transact((tx) => {
+      const allowed = this.allow(tx, ctx, "study:read", { tenantId: ctx.tenantId, siteId: null });
+      if (allowed.outcome !== "allowed") {
+        return allowed;
+      }
+      const study = tx.findStudy(ctx.tenantId, id);
+      if (study === null) {
+        return this.deny(tx, ctx, "study_read", "not_found");
+      }
+      const amendments = tx
+        .listAmendments(ctx.tenantId)
+        .filter((item) => item.studyId === study.id)
+        .map((amendment) => ({
+          amendment,
+          plan: tx.findPlan(ctx.tenantId, amendment.id),
+        }));
+      return {
+        outcome: "applied",
+        value: {
+          study,
+          sites: tx.listSites(ctx.tenantId, study.id),
+          protocols: tx.listProtocols(ctx.tenantId, study.id),
+          amendments,
+          recentActivity: tx.listAudits(ctx.tenantId, 0, 20),
+        },
+      };
+    });
+  }
+
+  listAmendments(
+    ctx: TrustedExecutionContext,
+  ): Promise<CommandOutcome<readonly AmendmentRecord[]>> {
+    return this.database.transact((tx) => {
+      const allowed = this.allow(tx, ctx, "study:read", { tenantId: ctx.tenantId, siteId: null });
+      if (allowed.outcome !== "allowed") {
+        return allowed;
+      }
+      return { outcome: "applied", value: tx.listAmendments(ctx.tenantId) };
     });
   }
 
@@ -1023,8 +1198,8 @@ export class OperationalService {
       state: decision.value.state,
       version: decision.value.version,
       submittedBy: operation === "submit" ? ctx.actorId : baseline.submittedBy,
-      reviewedBy: operation === "submit" ? baseline.reviewedBy : ctx.actorId,
-      rejectionReason: operation === "reject" ? reasonCode : baseline.rejectionReason,
+      reviewedBy: operation === "submit" ? null : ctx.actorId,
+      rejectionReason: operation === "reject" ? reasonCode : null,
     };
     if (current === null) {
       tx.insertEvidence(next);
@@ -1052,17 +1227,58 @@ export class OperationalService {
     amendmentId: string,
     plan: PlanRecord,
   ) {
-    const requirements = plan.obligations.map((obligation) => {
+    return evaluateReadiness(this.requirementInputs(tx, tenantId, siteId, amendmentId, plan));
+  }
+
+  private readinessView(
+    tx: UnitOfWork,
+    tenantId: string,
+    siteId: string,
+    amendmentId: string,
+    plan: PlanRecord,
+  ): ReadinessView | null {
+    const requirements = this.requirementInputs(tx, tenantId, siteId, amendmentId, plan);
+    const report = evaluateReadiness(requirements);
+    if (!report.ok) {
+      return null;
+    }
+    let awaitingReview = 0;
+    const optionalOutstanding: { key: string; state: "unsatisfied" }[] = [];
+    for (const requirement of requirements) {
+      const task = tx.findTaskByKey(tenantId, siteId, amendmentId, requirement.key);
+      const evidence = task === null ? null : tx.findEvidenceForTask(tenantId, task.id);
+      if (evidence?.state === "submitted") {
+        awaitingReview += 1;
+      }
+      if (!requirement.mandatory && requirement.state !== "satisfied") {
+        optionalOutstanding.push({ key: requirement.key, state: "unsatisfied" });
+      }
+    }
+    return {
+      outcome: report.value.outcome,
+      blockers: report.value.blockers,
+      optionalOutstanding,
+      awaitingReview,
+      evaluatedAt: this.clock.now(),
+    };
+  }
+
+  private requirementInputs(
+    tx: UnitOfWork,
+    tenantId: string,
+    siteId: string,
+    amendmentId: string,
+    plan: PlanRecord,
+  ): { key: string; mandatory: boolean; state: "satisfied" | "unsatisfied" }[] {
+    return plan.obligations.map((obligation) => {
       const task = tx.findTaskByKey(tenantId, siteId, amendmentId, obligation.code);
       const evidence = task === null ? null : tx.findEvidenceForTask(tenantId, task.id);
-      const satisfied = evidence?.state === "accepted";
       return {
         key: obligation.code,
         mandatory: obligation.mandatory,
-        state: satisfied ? "satisfied" : "unsatisfied",
+        state: evidence?.state === "accepted" ? "satisfied" : "unsatisfied",
       };
     });
-    return evaluateReadiness(requirements);
   }
 
   private rejected<T>(): Promise<CommandOutcome<T>> {
