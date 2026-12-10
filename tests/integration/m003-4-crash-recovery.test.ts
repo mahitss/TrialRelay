@@ -229,8 +229,11 @@ test("restart diagnostics do not choose between valid candidates", () => {
     [file]: Buffer.from(original),
     [`${file}.111.tmp`]: Buffer.from("{"),
   });
-  assert.equal(diagnosePersistence(file, invalidTemp, validate).action, "load");
-  assert.equal(invalidTemp.exists(`${file}.111.tmp`), false);
+  const invalidResult = diagnosePersistence(file, invalidTemp, validate);
+  assert.equal(invalidResult.action, "blocked");
+  assert.equal(invalidResult.code, "recovery_candidate_conflict");
+  assert.equal(invalidTemp.read(`${file}.111.tmp`).toString("utf8"), "{");
+  assert.equal(invalidTemp.read(file).toString("utf8"), original);
   const differentTemp = memoryFileStore({
     [file]: Buffer.from(original),
     [`${file}.222.tmp`]: Buffer.from(other),
@@ -364,9 +367,13 @@ test("Windows filesystem replacement and restart diagnostics", () => {
   });
   commitOperationalFile(target, next, store, validate, { backup: false });
   assert.equal(readFileSync(target, "utf8"), next);
+  const before = readFileSync(target, "utf8");
   writeFileSync(`${target}.999.tmp`, "{partial");
-  assert.equal(diagnosePersistence(target, store, validate).action, "load");
-  assert.throws(() => readFileSync(`${target}.999.tmp`));
+  const kept = diagnosePersistence(target, store, validate);
+  assert.equal(kept.action, "blocked");
+  assert.equal(kept.code, "recovery_candidate_conflict");
+  assert.equal(readFileSync(`${target}.999.tmp`, "utf8"), "{partial");
+  assert.equal(readFileSync(target, "utf8"), before);
   writeFileSync(`${target}.bak`, original);
   const mismatch = diagnosePersistence(target, store, validate);
   assert.equal(mismatch.action, "blocked");

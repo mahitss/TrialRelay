@@ -20,6 +20,7 @@ import {
   commitOperationalFile,
   diagnosePersistence,
   memoryFileStore,
+  nodeFileStore,
   openJsonDatabase,
   readOperationalFile,
   restoreFromBackup,
@@ -156,8 +157,10 @@ test("recovery refuses ambiguous copies and can restore a backup explicitly", ()
   const first = envelope();
   writeFileSync(target, first);
   writeFileSync(`${target}.999.tmp`, "{partial");
-  openJsonDatabase(target);
-  assert.equal(existsSafe(`${target}.999.tmp`), false);
+  const kept = diagnosePersistence(target, nodeFileStore(), validate);
+  assert.equal(kept.action, "blocked");
+  assert.equal(readFileSync(`${target}.999.tmp`, "utf8"), "{partial");
+  assert.equal(readFileSync(target, "utf8"), first);
 
   const backup = envelope();
   const store = memoryFileStore({ [`${file}.bak`]: Buffer.from(backup) });
@@ -352,13 +355,4 @@ function wrap(
       store.remove(filePath);
     },
   };
-}
-
-function existsSafe(filePath: string): boolean {
-  try {
-    readFileSync(filePath);
-    return true;
-  } catch {
-    return false;
-  }
 }

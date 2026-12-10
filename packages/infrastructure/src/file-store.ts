@@ -130,24 +130,27 @@ export function diagnosePersistence(
   if (marker.kind === "malformed") {
     return blocked("commit_marker_malformed", "The commit marker cannot be read as a digest.");
   }
-  if (marker.kind === "hash" && !original.present) {
+  if ((marker.kind === "legacy" || marker.kind === "v1") && !original.present) {
     return blocked("commit_marker_orphaned", "A commit marker exists without a destination.");
   }
-  if (marker.kind === "hash" && original.present && !original.valid) {
+  if ((marker.kind === "legacy" || marker.kind === "v1") && original.present && !original.valid) {
     return blocked(
       "commit_state_ambiguous",
       "A commit marker exists beside an invalid destination.",
     );
   }
   if (
-    marker.kind === "hash" &&
+    (marker.kind === "legacy" || marker.kind === "v1") &&
     original.valid &&
     original.raw !== undefined &&
-    marker.value !== sha256(Buffer.from(original.raw, "utf8"))
+    marker.destination !== sha256(Buffer.from(original.raw, "utf8"))
   ) {
     return blocked("commit_marker_mismatch", "The commit marker does not match the destination.");
   }
-  const committed = marker.kind === "hash" && original.valid && original.raw !== undefined;
+  const committed =
+    (marker.kind === "legacy" || marker.kind === "v1") &&
+    original.valid &&
+    original.raw !== undefined;
   if (committed && original.raw !== undefined) {
     const holdingClass = classify(store, holdingPath(filePath), validate);
     const restoreClass = classify(store, restorePath(filePath), validate);
@@ -197,7 +200,17 @@ export function diagnosePersistence(
       .filter((candidate) => candidate.body.kind === "valid" && candidate.body.raw === original.raw)
       .map((candidate) => candidate.path);
     if (holdingClass.kind === "valid") {
-      allowlist.push(holdingPath(filePath));
+      if (
+        marker.kind === "v1" &&
+        marker.previous === sha256(Buffer.from(holdingClass.raw, "utf8"))
+      ) {
+        allowlist.push(holdingPath(filePath));
+      } else {
+        return blocked(
+          "holding_unproven",
+          "The holding file is not proven to be the previous destination for this commit.",
+        );
+      }
     }
     if (restoreClass.kind === "valid" && restoreClass.raw === original.raw) {
       allowlist.push(restorePath(filePath));
@@ -246,21 +259,24 @@ export function diagnosePersistence(
     if (restore.present && !restore.valid) {
       return blocked("abandoned_restore", "An uncommitted restore candidate does not validate.");
     }
-    if (classifiedTemps.some((candidate) => candidate.body.kind === "unreadable")) {
+    if (
+      classifiedTemps.some(
+        (candidate) =>
+          candidate.body.kind === "invalid" ||
+          candidate.body.kind === "unreadable" ||
+          candidate.body.kind === "valid",
+      )
+    ) {
       return blocked(
         "recovery_candidate_conflict",
-        "An unreadable temporary file remains beside the destination.",
+        "A temporary file remains beside an uncommitted destination.",
       );
     }
-    for (const candidate of [...temps, holdingPath(filePath), restorePath(filePath)]) {
-      if (!store.exists(candidate)) {
-        continue;
-      }
-      try {
-        store.remove(candidate);
-      } catch {
-        return blocked("cleanup_failed", "An invalid leftover file could not be removed.");
-      }
+    if (holding.present) {
+      return blocked("holding_unproven", "A holding file remains without commit provenance.");
+    }
+    if (restore.present) {
+      return blocked("abandoned_restore", "A restore candidate remains without commit provenance.");
     }
     return { action: "load", raw: original.raw };
   }
@@ -374,7 +390,8 @@ export function commitOperationalFile(
       (error instanceof Error &&
         (error.message === "holding_exists" ||
           error.message === "commit_marker_malformed" ||
-          error.message === "commit_marker_mismatch"))
+          error.message === "commit_marker_mismatch" ||
+          error.message === "holding_unproven"))
     ) {
       throw error;
     }
@@ -434,13 +451,27 @@ function replaceDestination(
     if (marker.kind === "malformed") {
       throw new Error("commit_marker_malformed");
     }
-    if (marker.kind === "hash" && marker.value === sha256(Buffer.from(current, "utf8"))) {
+    const currentDigest = sha256(Buffer.from(current, "utf8"));
+    if (
+      (marker.kind === "legacy" || marker.kind === "v1") &&
+      marker.destination === currentDigest
+    ) {
       try {
         if (store.exists(holding)) {
+          if (marker.kind !== "v1") {
+            throw new Error("holding_unproven");
+          }
+          const held = store.read(holding);
+          if (marker.previous !== sha256(held)) {
+            throw new Error("holding_unproven");
+          }
           store.remove(holding);
         }
         store.remove(commitPath(filePath));
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message === "holding_unproven") {
+          throw error;
+        }
         throw new PersistenceCommittedError("persistence_committed_cleanup_failed");
       }
     } else {
@@ -472,7 +503,8 @@ function replaceDestination(
     throw error;
   }
   try {
-    store.write(commitPath(filePath), Buffer.from(sha256(installed), "utf8"));
+    const previous = sha256(store.read(holding));
+    store.write(commitPath(filePath), Buffer.from(`v1:${sha256(installed)}:${previous}`, "utf8"));
   } catch (error) {
     rollbackUncommitted(store, filePath, holding);
     throw error;
@@ -540,13 +572,24 @@ function inspect(
 function readMarker(
   store: FileStore,
   filePath: string,
-): { kind: "absent" } | { kind: "malformed" } | { kind: "hash"; value: string } {
+):
+  | { kind: "absent" }
+  | { kind: "malformed" }
+  | { kind: "legacy"; destination: string }
+  | { kind: "v1"; destination: string; previous: string } {
   if (!store.exists(commitPath(filePath))) {
     return { kind: "absent" };
   }
   try {
     const text = store.read(commitPath(filePath)).toString("utf8").trim();
-    return /^[a-f0-9]{64}$/.test(text) ? { kind: "hash", value: text } : { kind: "malformed" };
+    if (/^[a-f0-9]{64}$/.test(text)) {
+      return { kind: "legacy", destination: text };
+    }
+    const versioned = /^v1:([a-f0-9]{64}):(none|[a-f0-9]{64})$/.exec(text);
+    if (versioned?.[1] !== undefined && versioned[2] !== undefined) {
+      return { kind: "v1", destination: versioned[1], previous: versioned[2] };
+    }
+    return { kind: "malformed" };
   } catch {
     return { kind: "malformed" };
   }

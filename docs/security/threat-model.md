@@ -50,6 +50,8 @@ M003.5 blocks startup when a commit marker is malformed, mismatched, or orphaned
 
 M003.6 does not delete an invalid or unreadable recovery candidate merely because the commit marker matches the destination. Any temporary file blocks backup restoration. There is still no `fsync`.
 
+M003.7 applies that same rule when no marker is present. A holding file is deleted only when a versioned marker records its digest. A local digest can still be rewritten by someone who can rewrite the file.
+
 ## External API failures
 
 Abuse: a failed or partial call to Jira, Forge storage, or a future sponsor system is treated as success, or a retry duplicates the business effect.
