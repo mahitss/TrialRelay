@@ -24,5 +24,10 @@
     "rootDir": ".",
     "types": ["node"]
   },
-  "include": ["packages/**/*.ts", "apps/command-center/src/**/*.ts", "tests/**/*.ts"]
+  "include": [
+    "packages/**/*.ts",
+    "apps/command-center/src/**/*.ts",
+    "tests/**/*.ts",
+    "scripts/**/*.ts"
+  ]
 }

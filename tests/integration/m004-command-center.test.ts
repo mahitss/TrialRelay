@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { DEMO_MODE } from "../../apps/command-center/src/http-boundary.ts";
 import { startCommandCenter } from "../../apps/command-center/src/server.ts";
 
 function base(port: number): string {
   return `http://127.0.0.1:${String(port)}`;
 }
+
+let cookie = "";
+let csrf = "";
+let activeFixture = "";
 
 async function request(
   port: number,
@@ -17,11 +22,43 @@ async function request(
   method = "GET",
   body?: unknown,
 ): Promise<{ status: number; json: Record<string, unknown> }> {
+  if (fixture !== activeFixture) {
+    const switched = await fetch(`${base(port)}/api/demo/session`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: base(port),
+        ...(cookie === "" ? {} : { cookie, "x-csrf-token": csrf }),
+      },
+      body: JSON.stringify({ fixture }),
+    });
+    const switchedBody = (await switched.json()) as {
+      csrfToken?: string;
+      error?: { code: string };
+    };
+    if (!switched.ok) {
+      return { status: switched.status, json: switchedBody };
+    }
+    const setCookie = switched.headers.get("set-cookie") ?? "";
+    cookie = setCookie.split(";")[0] ?? "";
+    csrf = switchedBody.csrfToken ?? "";
+    activeFixture = fixture;
+  }
   const response = await fetch(`${base(port)}${pathname}`, {
     method,
-    headers: { "content-type": "application/json", "x-demo-fixture": fixture },
+    headers: {
+      "content-type": "application/json",
+      origin: base(port),
+      cookie,
+      "x-csrf-token": csrf,
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+  if (pathname === "/api/demo/reset") {
+    cookie = "";
+    csrf = "";
+    activeFixture = "";
+  }
   return {
     status: response.status,
     json: (await response.json()) as Record<string, unknown>,
@@ -54,15 +91,21 @@ test("synthetic command center enforces the operational boundary", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "trialrelay-m004-"));
   const dataFile = path.join(directory, "synthetic-demo.json");
   await assert.rejects(
-    () => startCommandCenter({ demo: false, dataFile: path.join(directory, "nope.json") }),
+    () =>
+      startCommandCenter({
+        mode: "production",
+        dataFile: path.join(directory, "synthetic-demo.json"),
+      }),
     /demo_mode_required/,
   );
-  const corrupt = path.join(directory, "corrupt.json");
+  const corruptDir = path.join(directory, "corrupt");
+  mkdirSync(corruptDir);
+  const corrupt = path.join(corruptDir, "synthetic-demo.json");
   writeFileSync(corrupt, "{");
-  await assert.rejects(() => startCommandCenter({ demo: true, dataFile: corrupt }));
+  await assert.rejects(() => startCommandCenter({ mode: DEMO_MODE, dataFile: corrupt }));
   assert.equal(readFileSync(corrupt, "utf8"), "{");
 
-  const center = await startCommandCenter({ demo: true, dataFile });
+  const center = await startCommandCenter({ mode: DEMO_MODE, dataFile });
   try {
     const portfolio = await request(center.port, "/api/portfolio", "operator");
     assert.equal(portfolio.status, 200);
@@ -316,7 +359,7 @@ test("synthetic command center enforces the operational boundary", async () => {
       restored.sites.find((item) => item.site.code === "site-north")?.site.status,
       "registered",
     );
-    assert.equal(readFileSync(path.join(directory, "corrupt.json"), "utf8"), "{");
+    assert.equal(readFileSync(corrupt, "utf8"), "{");
   } finally {
     await center.close();
   }

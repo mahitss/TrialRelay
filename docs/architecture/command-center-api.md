@@ -2,7 +2,9 @@
 
 Status: local synthetic demo. Not a public production API and not a Forge resolver.
 
-The server binds to `127.0.0.1`. Every `/api` request resolves the fixture on the server. JSON bodies must be objects. `actorId`, `tenantId`, `permissions`, `actorType`, and `reviewedBy` are rejected. Other unknown fields are rejected by the application DTO parsers.
+The server binds to `127.0.0.1` only. `POST /api/demo/session` creates a synthetic session from a catalog key and sets an `HttpOnly` `SameSite=Strict` cookie. Later requests use that cookie. Mutations also send `Origin: http://127.0.0.1:<port>` and `X-CSRF-Token`. `X-Demo-Fixture` is not accepted. JSON bodies must be objects of at most 16 KiB. Identity fields and unknown DTO fields are rejected.
+
+Public codes include `validation_failed`, `payload_too_large`, `unsupported_media_type`, `not_found`, `method_not_allowed`, `permission_denied`, `csrf_failed`, `session_expired`, `session_invalid`, `tenant_mismatch`, `site_mismatch`, `readiness_blocked`, `version_conflict`, `idempotency_conflict`, `invalid_transition`, `persistence_failure`, `recovery_required`, and `internal_error`. Every JSON response includes `correlationId`.
 
 | Method | Path                             | Purpose                                                                         |
 | ------ | -------------------------------- | ------------------------------------------------------------------------------- |

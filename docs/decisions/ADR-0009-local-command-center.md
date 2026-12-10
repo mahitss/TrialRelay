@@ -9,7 +9,7 @@ M004 needs a usable operational workspace without a paid host, a second database
 
 ## Decision
 
-Serve a static HTML, CSS, and JavaScript interface from a Node HTTP server in `apps/command-center`. The server calls `OperationalService` and the existing JSON adapter. The browser sends a demo fixture name. The server maps that name to a fixed catalog. Request bodies cannot set actor, tenant, or permissions.
+Serve a static HTML, CSS, and JavaScript interface from a Node HTTP server in `apps/command-center`. The server calls `OperationalService` and the existing JSON adapter. M005 replaced the per-request fixture header with a server-managed demo session. Request bodies cannot set actor, tenant, or permissions.
 
 The server starts only when demo mode is explicitly enabled. Reset deletes only the configured synthetic file.
 

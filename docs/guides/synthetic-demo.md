@@ -4,7 +4,7 @@ The demo tenant is `tnt_demotenant01`. The seed creates study `aurora-01`, sites
 
 The approved plan has mandatory obligations `training`, `documents`, and `pharmacy`, plus optional `equipment` and `newsletter`. North starts with training accepted, documents awaiting review, and pharmacy rejected. South has tasks and no evidence. Both sites are not ready. Optional work does not block readiness.
 
-Use the fixture control to change the server actor:
+The banner says the demo is not authenticated. The fixture control asks the server to rotate the synthetic session:
 
 - `operator` reads the portfolio, study, and activity.
 - `contributor_north` or `contributor_south` submits evidence.

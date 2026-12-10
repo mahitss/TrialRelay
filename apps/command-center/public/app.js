@@ -5,6 +5,7 @@ const confirmDialog = document.querySelector("#confirm");
 const confirmText = document.querySelector("#confirm-text");
 
 let session = null;
+let csrfToken = "";
 let currentView = "portfolio";
 let keySequence = 0;
 
@@ -23,9 +24,10 @@ function idempotencyKey() {
 async function api(path, options = {}) {
   const response = await fetch(path, {
     ...options,
+    credentials: "same-origin",
     headers: {
       "content-type": "application/json",
-      "x-demo-fixture": fixture.value,
+      "x-csrf-token": csrfToken,
       ...(options.headers ?? {}),
     },
   });
@@ -33,8 +35,21 @@ async function api(path, options = {}) {
   if (!response.ok) {
     const error = new Error(body.error?.message ?? "Request failed");
     error.code = body.error?.code ?? "validation_failed";
+    if (error.code === "session_expired" || error.code === "session_invalid") {
+      csrfToken = "";
+    }
     throw error;
   }
+  return body;
+}
+
+async function switchFixture(name) {
+  const body = await api("/api/demo/session", {
+    method: "POST",
+    body: JSON.stringify({ fixture: name }),
+  });
+  csrfToken = body.csrfToken;
+  session = body;
   return body;
 }
 
@@ -450,25 +465,31 @@ document.querySelectorAll("nav button").forEach((button) => {
 });
 
 fixture.addEventListener("change", () => {
-  refresh().catch(showError);
+  switchFixture(fixture.value)
+    .then(() => refresh())
+    .catch(showError);
 });
 
 document.querySelector("#reset").addEventListener("click", async () => {
   await api("/api/demo/reset", { method: "POST", body: "{}" });
+  csrfToken = "";
+  await switchFixture("operator");
+  fixture.value = "operator";
   await refresh();
 });
 
 async function refresh() {
   session = await api("/api/session");
-  context.textContent = `${session.notice} Fixture ${session.fixture}, actor ${session.actorType}, study ${session.studyId}, site ${session.siteId ?? "none"}, amendment ${session.amendmentId}.`;
+  csrfToken = session.csrfToken;
+  context.textContent = `${session.banner} Demonstration actor ${session.fixture} (${session.actorType}). Study ${session.studyId}. Site ${session.siteId ?? "none"}. Amendment ${session.amendmentId}. Session idle expiry ${session.idleExpiresAt}.`;
   await views[currentView]();
 }
 
-session = await api("/api/session");
+session = await switchFixture("operator");
 session.fixtures.forEach((name) => {
   const option = document.createElement("option");
   option.value = name;
-  option.textContent = name;
+  option.textContent = `${name} (synthetic)`;
   fixture.append(option);
 });
 await refresh();
