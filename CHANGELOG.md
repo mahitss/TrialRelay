@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M005 — Runtime security and operational integrity
+
+- Replaced the per-request demo fixture header with an HttpOnly session cookie, CSRF token, and loopback origin check.
+- Bounded request size and classified errors without returning exception text. Demo reset now commits through the existing file protocol and clears sessions.
+
 ### M004 — Operational command center
 
 - Added a local synthetic command center that calls the operational service for study, site, evidence, readiness, activation, and audit views.

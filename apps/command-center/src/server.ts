@@ -1,61 +1,258 @@
+import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFileSync, unlinkSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { systemClock, OperationalService, type CommandOutcome } from "@trialrelay/application";
-import { openJsonDatabase } from "@trialrelay/infrastructure";
+import {
+  openJsonDatabase,
+  openMemoryDatabase,
+  PersistenceCommittedError,
+  type FileStore,
+  type TransactionalDatabase,
+} from "@trialrelay/infrastructure";
 
+import { assertDedicatedDemoFile } from "./demo-path.ts";
 import { demoFixtureNames, resolveDemoFixture, type DemoFixture } from "./demo-identity.ts";
+import {
+  cookieValue,
+  csrfMatches,
+  DemoSessionStore,
+  sessionCookie,
+  SESSION_COOKIE,
+  type DemoClock,
+} from "./demo-session.ts";
+import {
+  applySecurityHeaders,
+  classifyThrown,
+  DEMO_MODE,
+  duplicateHeader,
+  headerList,
+  jsonMediaType,
+  LIMITS,
+  outcomeStatus,
+  publicError,
+  PublicError,
+  readJsonBody,
+  sameOrigin,
+  type DiagnosticSink,
+} from "./http-boundary.ts";
 import { seedSyntheticDemo, type DemoSites } from "./seed.ts";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "../public");
-const forbiddenFields = ["actorId", "tenantId", "permissions", "actorType", "reviewedBy"];
+const staticFiles = new Set(["/index.html", "/app.js", "/styles.css"]);
 
 export interface CommandCenter {
   readonly port: number;
+  readonly database: TransactionalDatabase;
+  readonly headerTimeoutMs: number;
+  readonly requestTimeoutMs: number;
   close(): Promise<void>;
-}
-
-interface AppState {
-  service: () => OperationalService;
-  replace: (next: OperationalService) => void;
-  sites: DemoSites;
-  dataFile: string;
+  forceStop(): Promise<void>;
 }
 
 export async function startCommandCenter(options: {
-  demo: boolean;
+  mode: string;
   dataFile: string;
+  host?: string;
   port?: number;
+  fileStore?: FileStore;
+  clock?: DemoClock;
+  diagnostics?: DiagnosticSink;
+  headerTimeoutMs?: number;
+  requestTimeoutMs?: number;
+  fault?: () => void;
 }): Promise<CommandCenter> {
-  if (!options.demo) {
+  const host = options.host ?? "127.0.0.1";
+  if (options.mode !== DEMO_MODE) {
     throw new Error("demo_mode_required");
   }
+  if (host !== "127.0.0.1") {
+    throw new Error("loopback_required");
+  }
+  assertDedicatedDemoFile(options.dataFile);
   const sites: DemoSites = { north: null, south: null, studyId: null, amendmentId: null };
-  let service = openService(options.dataFile);
+  const database = openJsonDatabase(options.dataFile, options.fileStore);
+  const service = new OperationalService(database, systemClock);
   await seedSyntheticDemo(service, sites);
+  const sessions = new DemoSessionStore(options.clock ?? { now: () => Date.now() });
+  const diagnostics = options.diagnostics ?? { record() {} };
+  let writesBlocked = false;
 
   const server = createServer((request, response) => {
-    void handle(request, response, {
-      service: () => service,
-      replace: (next) => {
-        service = next;
-      },
-      sites,
-      dataFile: options.dataFile,
-    });
+    void handle(request, response);
   });
+  server.maxHeadersCount = LIMITS.maxHeaders;
+  server.headersTimeout = options.headerTimeoutMs ?? LIMITS.headerTimeoutMs;
+  server.requestTimeout = options.requestTimeoutMs ?? LIMITS.requestTimeoutMs;
   await new Promise<void>((resolve) => {
-    server.listen(options.port ?? 0, "127.0.0.1", () => {
+    server.listen(options.port ?? 0, host, () => {
       resolve();
     });
   });
   const address = server.address();
   const port = typeof address === "object" && address !== null ? address.port : 0;
+
+  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const correlationId = `cor_${randomBytes(8).toString("hex")}`;
+    const route = `${request.method ?? "GET"} ${request.url ?? "/"}`;
+    try {
+      options.fault?.();
+      if ((request.url ?? "").length > LIMITS.maxUrlLength) {
+        throw publicError(414, "validation_failed", "url_length");
+      }
+      const url = new URL(request.url ?? "/", `http://127.0.0.1:${String(port)}`);
+      if (request.method === "GET" && !url.pathname.startsWith("/api/")) {
+        const served = sendFile(
+          response,
+          url.pathname === "/" ? "/index.html" : url.pathname,
+          correlationId,
+        );
+        diagnostics.record({
+          route,
+          outcome: served ? "applied" : "not_found",
+          category: "static",
+          correlationId,
+        });
+        return;
+      }
+      const method = request.method ?? "GET";
+      if (!knownPath(url.pathname)) {
+        throw publicError(404, "not_found");
+      }
+      if (!allowedMethod(method, url.pathname)) {
+        response.setHeader("Allow", allowHeader(url.pathname));
+        throw publicError(405, "method_not_allowed");
+      }
+      if (method !== "GET" && !sameOrigin(request, port)) {
+        throw publicError(403, "csrf_failed", "origin");
+      }
+      const sessionId = readSessionId(request);
+      if (method === "POST" && url.pathname === "/api/demo/session") {
+        await switchFixture(request, response, sessionId, correlationId);
+        return;
+      }
+      if (sessionId.duplicate || sessionId.id === null) {
+        throw publicError(
+          401,
+          "session_invalid",
+          sessionId.duplicate ? "duplicate_cookie" : "session",
+        );
+      }
+      const session = sessions.read(sessionId.id);
+      if (session === "invalid") {
+        throw publicError(401, "session_invalid");
+      }
+      if (session === "expired") {
+        throw publicError(401, "session_expired");
+      }
+      const ctx = resolveDemoFixture(session.fixture, sites);
+      if (ctx === null) {
+        throw publicError(403, "permission_denied");
+      }
+      if (method === "GET" && url.pathname === "/api/session") {
+        sendJson(response, 200, sessionView(session, sites), correlationId);
+        diagnostics.record({ route, outcome: "applied", category: "session", correlationId });
+        return;
+      }
+      if (method !== "GET") {
+        const proof = headerList(request, "x-csrf-token");
+        if (
+          proof.duplicate ||
+          proof.value === undefined ||
+          !csrfMatches(session.csrfToken, proof.value)
+        ) {
+          throw publicError(403, "csrf_failed");
+        }
+        if (!jsonMediaType(request)) {
+          throw publicError(415, "unsupported_media_type");
+        }
+      }
+      if (writesBlocked && method !== "GET") {
+        throw publicError(503, "recovery_required");
+      }
+      const body =
+        method === "GET"
+          ? { kind: "empty" as const }
+          : await readJsonBody(request, LIMITS.maxBodyBytes);
+      if (body.kind === "too_large") {
+        throw publicError(413, "payload_too_large");
+      }
+      if (body.kind === "invalid") {
+        throw publicError(400, "validation_failed");
+      }
+      if (body.kind === "disconnected") {
+        diagnostics.record({ route, outcome: "disconnected", category: "client", correlationId });
+        return;
+      }
+      if (method === "POST" && url.pathname === "/api/demo/reset") {
+        if (session.fixture !== "operator") {
+          throw publicError(403, "permission_denied");
+        }
+        const record = body.kind === "json" ? body.value : {};
+        if (Object.keys(record).length > 0) {
+          throw publicError(400, "validation_failed");
+        }
+        let reset: "clean" | "cleanup_failed";
+        try {
+          reset = await resetDemo(database, sites, options.dataFile);
+        } catch (error) {
+          if (error instanceof Error && error.message === "demo_path_rejected") {
+            throw publicError(400, "validation_failed", "demo_path");
+          }
+          throw error;
+        }
+        sessions.invalidateAll();
+        sendJson(
+          response,
+          200,
+          { reset: true, synthetic: true, committed: true, cleanup: reset },
+          correlationId,
+          sessionCookie("cleared", true),
+        );
+        diagnostics.record({ route, outcome: "applied", category: "reset", correlationId });
+        return;
+      }
+      const payload = body.kind === "json" ? body.value : {};
+      const outcome = await routeCommand(service, ctx, method, url, payload);
+      const mapped = outcomeStatus(outcome);
+      sendJson(response, mapped.status, mapped.body, correlationId);
+      diagnostics.record({
+        route,
+        outcome: mapped.category,
+        category: mapped.category,
+        correlationId,
+      });
+    } catch (error) {
+      const classified = classifyThrown(error);
+      if (classified.code === "recovery_required" && !(error instanceof PublicError)) {
+        writesBlocked = true;
+      }
+      if (!response.headersSent && !response.writableEnded) {
+        sendJson(
+          response,
+          classified.status,
+          { error: { code: classified.code, message: safeMessage(classified.code) } },
+          correlationId,
+        );
+      }
+      diagnostics.record({
+        route,
+        outcome: classified.code,
+        category: classified.category,
+        correlationId,
+      });
+    }
+  }
+
   return {
     port,
+    database,
+    headerTimeoutMs: server.headersTimeout,
+    requestTimeoutMs: server.requestTimeout,
     close() {
+      sessions.invalidateAll();
       return new Promise((resolve, reject) => {
         server.close((error) => {
           if (error) {
@@ -66,84 +263,159 @@ export async function startCommandCenter(options: {
         });
       });
     },
+    forceStop() {
+      sessions.invalidateAll();
+      server.closeAllConnections();
+      return new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    },
   };
-}
 
-function openService(dataFile: string): OperationalService {
-  return new OperationalService(openJsonDatabase(dataFile), systemClock);
-}
-
-async function handle(
-  request: IncomingMessage,
-  response: ServerResponse,
-  app: AppState,
-): Promise<void> {
-  try {
-    const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    if (request.method === "GET" && !url.pathname.startsWith("/api/")) {
-      sendFile(response, url.pathname === "/" ? "/index.html" : url.pathname);
+  async function switchFixture(
+    request: IncomingMessage,
+    response: ServerResponse,
+    sessionId: { readonly id: string | null; readonly duplicate: boolean },
+    correlationId: string,
+  ): Promise<void> {
+    if (!jsonMediaType(request)) {
+      throw publicError(415, "unsupported_media_type");
+    }
+    const body = await readJsonBody(request, LIMITS.maxBodyBytes);
+    if (body.kind === "too_large") {
+      throw publicError(413, "payload_too_large");
+    }
+    if (body.kind === "disconnected") {
       return;
     }
-    const fixtureName = request.headers["x-demo-fixture"];
-    const fixture =
-      typeof fixtureName === "string" && fixtureName.length > 0 ? fixtureName : "operator";
-    if (!demoFixtureNames.includes(fixture as DemoFixture)) {
-      sendJson(response, 403, {
-        error: { code: "permission_denied", message: "Unknown demo fixture." },
-      });
-      return;
+    if (body.kind !== "json" || Object.keys(body.value).some((key) => key !== "fixture")) {
+      throw publicError(400, "validation_failed");
     }
-    const ctx = resolveDemoFixture(fixture, app.sites);
-    if (ctx === null) {
-      sendJson(response, 403, {
-        error: { code: "permission_denied", message: "Demo fixture is not available." },
-      });
-      return;
+    const fixture = body.value["fixture"];
+    if (typeof fixture !== "string" || !demoFixtureNames.includes(fixture as DemoFixture)) {
+      throw publicError(403, "permission_denied");
     }
-    if (request.method === "GET" && url.pathname === "/api/session") {
-      sendJson(response, 200, {
+    if (!sessionId.duplicate && sessionId.id !== null) {
+      const current = sessions.read(sessionId.id);
+      if (typeof current === "object") {
+        const proof = headerList(request, "x-csrf-token");
+        if (
+          proof.duplicate ||
+          proof.value === undefined ||
+          !csrfMatches(current.csrfToken, proof.value)
+        ) {
+          throw publicError(403, "csrf_failed");
+        }
+      }
+    }
+    if (sessionId.id !== null) {
+      sessions.invalidate(sessionId.id);
+    }
+    const issued = sessions.create(fixture as DemoFixture);
+    const view = resolveDemoFixture(issued.fixture, sites);
+    sendJson(
+      response,
+      200,
+      {
         mode: "synthetic_demo",
-        fixture,
-        actorType: ctx.actorType,
-        tenantId: ctx.tenantId,
-        siteId: ctx.siteId,
-        studyId: app.sites.studyId,
-        amendmentId: app.sites.amendmentId,
+        authenticated: false,
+        banner: "LOCAL SYNTHETIC DEMO — NOT AUTHENTICATED",
+        fixture: issued.fixture,
+        actorType: view?.actorType ?? "human",
+        tenantId: view?.tenantId,
+        siteId: view?.siteId ?? null,
+        studyId: sites.studyId,
+        amendmentId: sites.amendmentId,
         fixtures: demoFixtureNames,
-        notice:
-          "Synthetic demo mode. The server selects the actor. This is not Forge authentication and not a clinical or regulatory decision.",
-      });
-      return;
-    }
-    if (request.method === "POST" && url.pathname === "/api/demo/reset") {
-      unlinkSync(app.dataFile);
-      const next = openService(app.dataFile);
-      app.replace(next);
-      app.sites.north = null;
-      app.sites.south = null;
-      app.sites.studyId = null;
-      app.sites.amendmentId = null;
-      await seedSyntheticDemo(next, app.sites);
-      sendJson(response, 200, { reset: true, synthetic: true });
-      return;
-    }
-    const body = request.method === "GET" ? {} : await readBody(request);
-    if (body === null) {
-      sendJson(response, 400, {
-        error: { code: "validation_failed", message: "Request JSON is not an object." },
-      });
-      return;
-    }
-    const outcome = await route(app.service(), ctx, request.method ?? "GET", url, body);
-    sendOutcome(response, outcome);
-  } catch {
-    sendJson(response, 500, {
-      error: { code: "persistence_failure", message: "The operation could not be completed." },
+        csrfToken: issued.csrfToken,
+        idleExpiresAt: issued.idleExpiresAt,
+        absoluteExpiresAt: issued.absoluteExpiresAt,
+      },
+      correlationId,
+      sessionCookie(issued.id),
+    );
+    diagnostics.record({
+      route: "POST /api/demo/session",
+      outcome: "applied",
+      category: "session",
+      correlationId,
     });
   }
 }
 
-async function route(
+async function resetDemo(
+  database: TransactionalDatabase,
+  sites: DemoSites,
+  dataFile: string,
+): Promise<"clean" | "cleanup_failed"> {
+  assertDedicatedDemoFile(dataFile);
+  const scratchSites: DemoSites = { north: null, south: null, studyId: null, amendmentId: null };
+  const scratch = openMemoryDatabase();
+  await seedSyntheticDemo(new OperationalService(scratch, systemClock), scratchSites);
+  try {
+    await database.replaceAll(scratch.exportState());
+  } catch (error) {
+    if (error instanceof PersistenceCommittedError) {
+      assignSites(sites, scratchSites);
+      return "cleanup_failed";
+    }
+    throw error;
+  }
+  assignSites(sites, scratchSites);
+  return "clean";
+}
+
+function assignSites(target: DemoSites, source: DemoSites): void {
+  target.north = source.north;
+  target.south = source.south;
+  target.studyId = source.studyId;
+  target.amendmentId = source.amendmentId;
+}
+
+function sessionView(
+  session: {
+    fixture: DemoFixture;
+    csrfToken: string;
+    idleExpiresAt: string;
+    absoluteExpiresAt: string;
+  },
+  sites: DemoSites,
+): Record<string, unknown> {
+  const view = resolveDemoFixture(session.fixture, sites);
+  return {
+    mode: "synthetic_demo",
+    authenticated: false,
+    banner: "LOCAL SYNTHETIC DEMO — NOT AUTHENTICATED",
+    fixture: session.fixture,
+    actorType: view?.actorType ?? "human",
+    tenantId: view?.tenantId,
+    siteId: view?.siteId ?? null,
+    studyId: sites.studyId,
+    amendmentId: sites.amendmentId,
+    fixtures: demoFixtureNames,
+    csrfToken: session.csrfToken,
+    idleExpiresAt: session.idleExpiresAt,
+    absoluteExpiresAt: session.absoluteExpiresAt,
+  };
+}
+
+function readSessionId(request: IncomingMessage): {
+  readonly id: string | null;
+  readonly duplicate: boolean;
+} {
+  if (duplicateHeader(request, "cookie") || Array.isArray(request.headers.cookie)) {
+    return { id: null, duplicate: true };
+  }
+  const parsed = cookieValue(request.headers.cookie, SESSION_COOKIE);
+  if (parsed.duplicate) {
+    return { id: null, duplicate: true };
+  }
+  return { id: parsed.value, duplicate: false };
+}
+
+async function routeCommand(
   service: OperationalService,
   ctx: NonNullable<ReturnType<typeof resolveDemoFixture>>,
   method: string,
@@ -191,104 +463,105 @@ async function route(
   return { outcome: "denied", code: "not_found" };
 }
 
-function readBody(request: IncomingMessage): Promise<Record<string, unknown> | null> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => {
-      chunks.push(chunk);
-    });
-    request.on("end", () => {
-      if (chunks.length === 0) {
-        resolve({});
-        return;
-      }
-      try {
-        const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-          resolve(null);
-          return;
-        }
-        const record = parsed as Record<string, unknown>;
-        if (forbiddenFields.some((field) => Object.hasOwn(record, field))) {
-          resolve(null);
-          return;
-        }
-        resolve(record);
-      } catch {
-        resolve(null);
-      }
-    });
-    request.on("error", reject);
-  });
+function knownPath(pathname: string): boolean {
+  return (
+    pathname === "/api/session" ||
+    pathname === "/api/demo/session" ||
+    pathname === "/api/demo/reset" ||
+    pathname === "/api/portfolio" ||
+    pathname === "/api/study" ||
+    pathname === "/api/audit" ||
+    pathname === "/api/site" ||
+    pathname === "/api/evidence/submit" ||
+    pathname === "/api/evidence/accept" ||
+    pathname === "/api/evidence/reject" ||
+    pathname === "/api/readiness" ||
+    pathname === "/api/activation"
+  );
 }
 
-function sendOutcome(response: ServerResponse, outcome: CommandOutcome<unknown>): void {
-  if (outcome.outcome === "applied" || outcome.outcome === "duplicate") {
-    sendJson(response, 200, outcome);
-    return;
-  }
-  const code = "code" in outcome ? outcome.code : outcome.outcome;
-  const mapped = mapCode(code);
-  sendJson(response, mapped.status, { error: { code: mapped.code, message: mapped.message } });
-}
-
-function mapCode(code: string): { status: number; code: string; message: string } {
-  if (code === "not_found") {
-    return { status: 404, code, message: "The record was not found in this tenant." };
+function allowedMethod(method: string, pathname: string): boolean {
+  if (pathname === "/api/demo/session" || pathname === "/api/demo/reset") {
+    return method === "POST";
   }
   if (
-    code === "insufficient_permission" ||
-    code === "non_human_actor" ||
-    code === "permission_denied"
+    pathname === "/api/evidence/submit" ||
+    pathname === "/api/evidence/accept" ||
+    pathname === "/api/evidence/reject" ||
+    pathname === "/api/readiness" ||
+    pathname === "/api/activation"
   ) {
-    return {
-      status: 403,
-      code: "permission_denied",
-      message: "The demo fixture cannot perform that action.",
-    };
+    return method === "POST";
   }
-  if (code === "site_mismatch" || code === "tenant_mismatch") {
-    return { status: 403, code, message: "The fixture is outside that tenant or site boundary." };
+  return method === "GET";
+}
+
+function allowHeader(pathname: string): string {
+  return allowedMethod("POST", pathname) ? "POST" : "GET";
+}
+
+function safeMessage(code: string): string {
+  if (code === "payload_too_large") {
+    return "The request body exceeds the local limit.";
   }
-  if (code === "idempotency_key_reused") {
-    return {
-      status: 409,
-      code: "idempotency_conflict",
-      message: "The idempotency key was reused.",
-    };
+  if (code === "unsupported_media_type") {
+    return "The request content type is not supported.";
   }
-  if (code === "conflict") {
-    return { status: 409, code: "version_conflict", message: "The expected version is stale." };
+  if (code === "method_not_allowed") {
+    return "That method is not allowed.";
   }
-  if (code === "not_ready") {
-    return {
-      status: 409,
-      code: "readiness_blocked",
-      message: "Activation is blocked until mandatory requirements are accepted.",
-    };
+  if (code === "csrf_failed") {
+    return "The request failed the local origin check.";
   }
-  if (code === "invalid_transition") {
-    return { status: 409, code, message: "That evidence transition is not allowed." };
+  if (code === "session_expired") {
+    return "The synthetic demo session expired.";
+  }
+  if (code === "session_invalid") {
+    return "The synthetic demo session is missing or unknown.";
+  }
+  if (code === "internal_error") {
+    return "The operation could not be completed.";
+  }
+  if (code === "permission_denied") {
+    return "The demo fixture cannot perform that action.";
+  }
+  if (code === "not_found") {
+    return "Not found.";
   }
   if (code === "recovery_required") {
-    return { status: 503, code, message: "The local store needs recovery and was not replaced." };
+    return "The local store needs recovery and was not replaced.";
   }
   if (code === "persistence_failure") {
-    return { status: 500, code, message: "The operation could not be completed." };
+    return "The operation could not be completed.";
   }
-  return { status: 400, code: "validation_failed", message: "The request was rejected." };
+  return "The request was rejected.";
 }
 
-function sendJson(response: ServerResponse, status: number, body: unknown): void {
-  response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
-  response.end(JSON.stringify(body));
+function sendJson(
+  response: ServerResponse,
+  status: number,
+  body: unknown,
+  correlationId: string,
+  cookie?: string,
+): void {
+  applySecurityHeaders(response, false);
+  response.setHeader("X-Correlation-Id", correlationId);
+  response.setHeader("content-type", "application/json; charset=utf-8");
+  if (cookie !== undefined) {
+    response.setHeader("Set-Cookie", cookie);
+  }
+  const record =
+    typeof body === "object" && body !== null ? { ...body, correlationId } : { correlationId };
+  response.writeHead(status);
+  response.end(JSON.stringify(record));
 }
 
-function sendFile(response: ServerResponse, pathname: string): void {
-  const safe = pathname === "/app.js" || pathname === "/styles.css" || pathname === "/index.html";
-  if (!safe) {
-    sendJson(response, 404, { error: { code: "not_found", message: "Not found." } });
-    return;
+function sendFile(response: ServerResponse, pathname: string, correlationId: string): boolean {
+  applySecurityHeaders(response, true);
+  response.setHeader("X-Correlation-Id", correlationId);
+  if (!staticFiles.has(pathname)) {
+    sendJson(response, 404, { error: { code: "not_found", message: "Not found." } }, correlationId);
+    return false;
   }
   const file = path.join(publicDir, pathname.slice(1));
   const type = pathname.endsWith(".css")
@@ -298,4 +571,5 @@ function sendFile(response: ServerResponse, pathname: string): void {
       : "text/html";
   response.writeHead(200, { "content-type": `${type}; charset=utf-8` });
   response.end(readFileSync(file));
+  return true;
 }

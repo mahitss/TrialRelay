@@ -18,7 +18,7 @@ packages/infrastructure
         local JSON file, single process
 ```
 
-The command center does not import the Forge SDK. The domain package still does not import the UI, Node filesystem APIs, or a database client. M002.1 remains partial and M002.2 remains blocked. See [ADR-0009](../decisions/ADR-0009-local-command-center.md).
+The command center does not import the Forge SDK. The domain package still does not import the UI, Node filesystem APIs, or a database client. M005 keeps demo actors in a server session and serializes commands in one process. M002.1 remains partial and M002.2 remains blocked. See [ADR-0009](../decisions/ADR-0009-local-command-center.md) and [ADR-0010](../decisions/ADR-0010-synthetic-demo-sessions.md).
 
 ## System boundaries
 

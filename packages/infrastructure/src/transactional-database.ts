@@ -43,6 +43,7 @@ export class TransactionalDatabase implements OperationalDatabase {
   private state: OperationalState;
   private readonly persist: ((state: OperationalState) => void) | undefined;
   private readonly faults: StorageFaults;
+  private hold: (() => Promise<void>) | null = null;
 
   constructor(
     state: OperationalState,
@@ -54,8 +55,49 @@ export class TransactionalDatabase implements OperationalDatabase {
     this.faults = faults;
   }
 
+  /**
+   * Test hook. The callback runs after this transaction acquires the
+   * single-process queue and before it commits. Production leaves it unset.
+   */
+  setTransactionHold(hold: (() => Promise<void>) | null): void {
+    this.hold = hold;
+  }
+
+  exportState(): OperationalState {
+    return structuredClone(this.state);
+  }
+
+  replaceAll(next: OperationalState): Promise<void> {
+    const run = this.chain.then(async () => {
+      if (this.hold !== null) {
+        await this.hold();
+      }
+      const snapshot = structuredClone(this.state);
+      const committed = structuredClone(next);
+      try {
+        this.persist?.(structuredClone(committed));
+      } catch (error) {
+        if (error instanceof PersistenceCommittedError) {
+          this.state = committed;
+        } else {
+          this.state = snapshot;
+        }
+        throw error;
+      }
+      this.state = committed;
+    });
+    this.chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
   transact<T>(work: (tx: UnitOfWork) => Promise<T> | T): Promise<T> {
     const run = this.chain.then(async () => {
+      if (this.hold !== null) {
+        await this.hold();
+      }
       const snapshot = structuredClone(this.state);
       const draft = new Draft(structuredClone(this.state), this.faults);
       try {
