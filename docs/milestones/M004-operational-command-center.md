@@ -10,4 +10,6 @@ Demo mode must be enabled by the server. The browser cannot supply an actor id. 
 
 Local verification on this branch: `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (93 passed, 0 failed), `pnpm secrets:check`, and `pnpm build`. The browser walk covered the portfolio, study workspace, evidence accept and resubmit, readiness blockers, a refused south activation, a successful north activation, and the activity list. A 768px viewport stacks the shell into one column. axe was not added.
 
-M002.1 remains partial. M002.2 remains blocked. The local JSON store is still single-process and is not crash-proof. The audit chain is not a tamper-proof ledger. This milestone is not production-ready. CI for this pull request is recorded on the pull request, not claimed here until that run exists.
+CI run [48620287352](https://github.com/mahitss/TrialRelay/actions/runs/48620287352) succeeded on head `1aef5e9c2647f8efb07a64c7d9b6bc012e0bc9b3`.
+
+M002.1 remains partial. M002.2 remains blocked. The local JSON store is still single-process and is not crash-proof. The audit chain is not a tamper-proof ledger. This milestone is not production-ready.
