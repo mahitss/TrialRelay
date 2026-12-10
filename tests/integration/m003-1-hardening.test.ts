@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -375,7 +375,13 @@ test("json files are validated and a failed write restores memory", async () => 
     idempotencyKey: "idem_json000001",
   });
   assert.equal(study.outcome, "applied");
-  writeFileSync(path.join(directory, "missing.json.999.tmp"), "{not-json");
+  const leftover = path.join(directory, "missing.json.999.tmp");
+  const saved = readFileSync(fresh, "utf8");
+  writeFileSync(leftover, "{not-json");
+  assert.throws(() => openJsonDatabase(fresh), /recovery_candidate_conflict/);
+  assert.equal(readFileSync(leftover, "utf8"), "{not-json");
+  assert.equal(readFileSync(fresh, "utf8"), saved);
+  unlinkSync(leftover);
   const reloaded = service(openJsonDatabase(fresh));
   const overview = await reloaded.getStudyOverview(operator, study.value.id);
   assert.equal(overview.outcome, "applied");

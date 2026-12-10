@@ -84,7 +84,9 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
-M003.6 keeps invalid recovery candidates when a commit marker matches the destination. See [docs/milestones/M003-6-recovery-cleanup.md](docs/milestones/M003-6-recovery-cleanup.md).
+M003.7 uses one candidate classifier for startup and backup restore. An invalid temporary file blocks startup even when the destination is valid and no marker is present. See [docs/milestones/M003-7-unified-recovery.md](docs/milestones/M003-7-unified-recovery.md).
+
+M003.6 keeps invalid recovery candidates when a commit marker matches the destination. It is merged as pull request #17, commit `980c8a5f81c9d47af9fd11426cd8b9a15d71ad91`. See [docs/milestones/M003-6-recovery-cleanup.md](docs/milestones/M003-6-recovery-cleanup.md).
 
 M003.5 refuses to load a database when the commit marker is malformed, mismatched, or orphaned. It is merged as pull request #16, commit `06174e9be6014f017369b1ae5db013dbefedb067`. See [docs/milestones/M003-5-recovery-metadata.md](docs/milestones/M003-5-recovery-metadata.md).
 

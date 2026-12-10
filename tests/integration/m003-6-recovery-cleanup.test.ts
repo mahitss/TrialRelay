@@ -87,7 +87,7 @@ test("a matching marker does not delete unresolved candidates", () => {
 
   const identical = open({
     [file]: raw,
-    [`${file}.commit`]: digest(raw),
+    [`${file}.commit`]: `v1:${digest(raw)}:${digest(raw)}`,
     [`${file}.333.tmp`]: raw,
     [`${file}.holding`]: raw,
   });

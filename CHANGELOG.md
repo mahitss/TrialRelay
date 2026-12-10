@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M003.7 — Unified recovery
+
+- Startup no longer deletes an invalid temporary file when the destination has no commit marker. Invalid, unreadable, and differing candidates stay on disk and the open blocks.
+- New commit markers are `v1:<destination digest>:<previous digest>`. A 64-character marker from M003.4 through M003.6 still matches the destination, but it cannot authorize deleting a holding file. An unknown version is malformed.
+
 ### M003.6 — Recovery cleanup
 
 - A matching commit marker no longer deletes an invalid, unreadable, or differing candidate. Cleanup removes only an identical temporary file, an identical restore file, and a valid holding file that the replacement protocol parked.

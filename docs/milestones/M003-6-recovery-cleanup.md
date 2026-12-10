@@ -1,6 +1,6 @@
 # M003.6 — Recovery cleanup
 
-Status: Implemented on `fix/m003-6-recovery-cleanup`. Not merged by the implementation agent. Not deployed. Not verified on Forge.
+Status: Merged as pull request #17, commit `980c8a5f81c9d47af9fd11426cd8b9a15d71ad91`. Not deployed. Not verified on Forge.
 
 Base: `main` at `06174e9be6014f017369b1ae5db013dbefedb067` (M003.5, pull request #16, merged). CI on that main commit succeeded in run `48379906672`.
 
