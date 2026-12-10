@@ -1,6 +1,24 @@
 # Architecture
 
-Status: M001. This document separates decisions from platform behavior that was read in Atlassian documentation on 2026-12-06, and from assumptions that are not yet verified.
+Status: M001 decisions, with the local operational path added through M004. This document separates decisions from platform behavior that was read in Atlassian documentation on 2026-12-06, and from assumptions that are not yet verified.
+
+## Current local shape
+
+```text
+apps/command-center
+        |  HTTP and static pages, synthetic demo fixtures only
+        v
+packages/application
+        |  commands, queries, authorization checks
+        v
+packages/domain
+        |  readiness, evidence, activation policy
+        v
+packages/infrastructure
+        local JSON file, single process
+```
+
+The command center does not import the Forge SDK. The domain package still does not import the UI, Node filesystem APIs, or a database client. M002.1 remains partial and M002.2 remains blocked. See [ADR-0009](../decisions/ADR-0009-local-command-center.md).
 
 ## System boundaries
 

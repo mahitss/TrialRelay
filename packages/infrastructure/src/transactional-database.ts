@@ -266,6 +266,10 @@ class Draft implements UnitOfWork {
       .slice(offset, offset + limit);
   }
 
+  listStudies(tenantId: string): readonly StudyRecord[] {
+    return this.state.studies.filter((item) => item.tenantId === tenantId);
+  }
+
   findStudy(tenantId: string, id: string): StudyRecord | null {
     return this.state.studies.find((item) => item.tenantId === tenantId && item.id === id) ?? null;
   }
@@ -298,8 +302,18 @@ class Draft implements UnitOfWork {
     );
   }
 
+  listProtocols(tenantId: string, studyId: string): readonly ProtocolRecord[] {
+    return this.state.protocols.filter(
+      (item) => item.tenantId === tenantId && item.studyId === studyId,
+    );
+  }
+
   insertProtocol(record: ProtocolRecord): void {
     this.state.protocols.push(record);
+  }
+
+  listAmendments(tenantId: string): readonly AmendmentRecord[] {
+    return this.state.amendments.filter((item) => item.tenantId === tenantId);
   }
 
   findAmendment(tenantId: string, id: string): AmendmentRecord | null {

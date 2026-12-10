@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### M004 — Operational command center
+
+- Added a local synthetic command center that calls the operational service for study, site, evidence, readiness, activation, and audit views.
+- Demo fixtures are a server-owned catalog. Request bodies cannot set actor, tenant, or permissions. The server does not start unless demo mode is enabled.
+- Resubmitted evidence clears the previous reviewer and rejection reason so a non-rejected record stays valid. The rejection remains in the audit history.
+
 ### M003.7 — Unified recovery
 
 - Startup no longer deletes an invalid temporary file when the destination has no commit marker. Invalid, unreadable, and differing candidates stay on disk and the open blocks.

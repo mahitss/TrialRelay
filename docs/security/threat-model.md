@@ -1,6 +1,14 @@
 # Threat model
 
-Status: M001 baseline. This is an engineering threat model for the system we intend to build. Controls marked "later" are not implemented. Do not read this file as a certification or a penetration test.
+Status: M001 baseline, with later local controls noted below. This is an engineering threat model. Do not read this file as a certification or a penetration test. The table later in this file records the M001 exposure. M003 and M004 added local controls; they do not retire the Forge gaps.
+
+## M004 local command center
+
+The browser sends a fixture name in `X-Demo-Fixture`. The server maps that name to a fixed catalog and ignores actor, tenant, permission, and reviewer fields in the body. Unknown fixture names are rejected. The process starts only when demo mode is enabled.
+
+Tested on the local HTTP boundary: another tenant's study id is not returned, a site fixture cannot read the other site, an AI fixture cannot accept evidence, a system fixture and a contributor cannot activate, a reused idempotency key with a different payload or an unauthorized fixture is rejected, a stale version conflicts, and activation is refused while readiness is `not_ready`. Reset deletes only the configured synthetic file.
+
+Not claimed: Forge authentication, production identity, multi-process locking, or a tamper-proof audit ledger. `decideActivation` still trusts the actor kind supplied by the trusted context. The demo catalog is that context for local development only.
 
 Method: identify the abuse, the M001 exposure, and the required control. Assets are operational records (plans, evidence status, readiness, activation rulings, history) and credentials. Participant data is not an asset of this system because it is forbidden.
 

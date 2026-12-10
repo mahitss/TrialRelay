@@ -26,6 +26,15 @@ export default tseslint.config(
     },
   },
   {
+    files: ["apps/command-center/public/**/*.js"],
+    languageOptions: {
+      globals: {
+        document: "readonly",
+        fetch: "readonly",
+      },
+    },
+  },
+  {
     files: ["tests/**/*.ts"],
     rules: {
       // node:test registers callbacks and retains the promise returned by test().
