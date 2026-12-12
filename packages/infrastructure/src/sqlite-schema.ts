@@ -1,5 +1,138 @@
 export const SQLITE_SCHEMA_VERSION = 2;
 
+/**
+ * Columns a version-2 file must have. Names and declared types match the tables
+ * `openSqliteDatabase` leaves after migration. Extra columns are allowed.
+ */
+export const SQLITE_ACCEPTED_COLUMNS: Readonly<
+  Record<string, readonly { readonly name: string; readonly type: string }[]>
+> = {
+  schema_migrations: [
+    { name: "version", type: "INTEGER" },
+    { name: "applied_at", type: "TEXT" },
+  ],
+  sequences: [
+    { name: "prefix", type: "TEXT" },
+    { name: "value", type: "INTEGER" },
+  ],
+  studies: [
+    { name: "id", type: "TEXT" },
+    { name: "tenant_id", type: "TEXT" },
+    { name: "code", type: "TEXT" },
+    { name: "status", type: "TEXT" },
+    { name: "version", type: "INTEGER" },
+    { name: "created_by", type: "TEXT" },
+  ],
+  sites: [
+    { name: "id", type: "TEXT" },
+    { name: "tenant_id", type: "TEXT" },
+    { name: "study_id", type: "TEXT" },
+    { name: "code", type: "TEXT" },
+    { name: "status", type: "TEXT" },
+    { name: "version", type: "INTEGER" },
+  ],
+  protocols: [
+    { name: "id", type: "TEXT" },
+    { name: "tenant_id", type: "TEXT" },
+    { name: "study_id", type: "TEXT" },
+    { name: "label", type: "TEXT" },
+    { name: "version", type: "INTEGER" },
+  ],
+  amendments: [
+    { name: "id", type: "TEXT" },
+    { name: "tenant_id", type: "TEXT" },
+    { name: "study_id", type: "TEXT" },
+    { name: "protocol_id", type: "TEXT" },
+    { name: "code", type: "TEXT" },
+    { name: "version", type: "INTEGER" },
+  ],
+  plans: [
+    { name: "id", type: "TEXT" },
+    { name: "tenant_id", type: "TEXT" },
+    { name: "amendment_id", type: "TEXT" },
+    { name: "status", type: "TEXT" },
+    { name: "version", type: "INTEGER" },
+    { name: "approved_by", type: "TEXT" },
+  ],
+  plan_obligations: [
+    { name: "plan_id", type: "TEXT" },
+    { name: "tenant_id", type: "TEXT" },
+    { name: "position", type: "INTEGER" },
+    { name: "code", type: "TEXT" },
+    { name: "mandatory", type: "INTEGER" },
+  ],
+  tasks: [
+    { name: "id", type: "TEXT" },
+    { name: "tenant_id", type: "TEXT" },
+    { name: "study_id", type: "TEXT" },
+    { name: "site_id", type: "TEXT" },
+    { name: "amendment_id", type: "TEXT" },
+    { name: "obligation_code", type: "TEXT" },
+    { name: "version", type: "INTEGER" },
+  ],
+  evidence: [
+    { name: "id", type: "TEXT" },
+    { name: "tenant_id", type: "TEXT" },
+    { name: "site_id", type: "TEXT" },
+    { name: "task_id", type: "TEXT" },
+    { name: "state", type: "TEXT" },
+    { name: "version", type: "INTEGER" },
+    { name: "submitted_by", type: "TEXT" },
+    { name: "reviewed_by", type: "TEXT" },
+    { name: "rejection_reason", type: "TEXT" },
+  ],
+  activations: [
+    { name: "id", type: "TEXT" },
+    { name: "tenant_id", type: "TEXT" },
+    { name: "study_id", type: "TEXT" },
+    { name: "site_id", type: "TEXT" },
+    { name: "amendment_id", type: "TEXT" },
+    { name: "decision", type: "TEXT" },
+    { name: "readiness", type: "TEXT" },
+    { name: "actor_id", type: "TEXT" },
+    { name: "reason_code", type: "TEXT" },
+    { name: "version", type: "INTEGER" },
+    { name: "created_at", type: "TEXT" },
+  ],
+  idempotency: [
+    { name: "tenant_id", type: "TEXT" },
+    { name: "key", type: "TEXT" },
+    { name: "actor_id", type: "TEXT" },
+    { name: "command_type", type: "TEXT" },
+    { name: "fingerprint", type: "TEXT" },
+    { name: "outcome", type: "TEXT" },
+    { name: "entity_id", type: "TEXT" },
+    { name: "correlation_id", type: "TEXT" },
+    { name: "created_at", type: "TEXT" },
+  ],
+  audits: [
+    { name: "position", type: "INTEGER" },
+    { name: "event_id", type: "TEXT" },
+    { name: "tenant_id", type: "TEXT" },
+    { name: "site_id", type: "TEXT" },
+    { name: "actor_id", type: "TEXT" },
+    { name: "command_id", type: "TEXT" },
+    { name: "operation", type: "TEXT" },
+    { name: "target_entity", type: "TEXT" },
+    { name: "previous_version", type: "INTEGER" },
+    { name: "resulting_version", type: "INTEGER" },
+    { name: "outcome", type: "TEXT" },
+    { name: "reason_code", type: "TEXT" },
+    { name: "timestamp", type: "TEXT" },
+  ],
+  audit_links: [
+    { name: "position", type: "INTEGER" },
+    { name: "event_id", type: "TEXT" },
+    { name: "previous_hash", type: "TEXT" },
+    { name: "hash", type: "TEXT" },
+  ],
+  audit_meta: [
+    { name: "id", type: "INTEGER" },
+    { name: "algorithm", type: "TEXT" },
+    { name: "genesis", type: "TEXT" },
+  ],
+};
+
 export const SQLITE_MIGRATION_V1 = `
 CREATE TABLE sequences (
   prefix TEXT PRIMARY KEY,

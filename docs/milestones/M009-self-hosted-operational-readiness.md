@@ -10,7 +10,7 @@ M009 recorded a server-verified OpenID Connect boundary and did not implement an
 
 **CONDITIONAL GO** for continued design of a self-hosted Node process.
 
-The process still has no issuer, and `node:sqlite` is experimental, so M009 is not a production system. M009.1 hardens restore validation and shutdown on that same local adapter. It does not change this verdict.
+The process still has no issuer, and `node:sqlite` is experimental, so M009 is not a production system. M009.1 hardens restore validation and shutdown on that same local adapter. M009.2 makes that validation open read-only. Neither changes this verdict.
 
 ## Cost
 

@@ -2,14 +2,22 @@
 
 Checked on Node.js 24.11.0 with experimental `node:sqlite`. `backup()` calls `sqlite3_backup_init`, `sqlite3_backup_step`, and `sqlite3_backup_finish`. This is a local operator procedure. It is not a managed backup service, and it states no recovery-point objective. Old backups are not deleted automatically.
 
-A file is not restorable merely because SQLite can open it. `validateSqliteDatabase` accepts a file only when all of the following hold:
+A file is not restorable merely because SQLite can open it. `validateSqliteDatabase` first requires a regular file. It then opens a `file:` URL with `immutable=1` and `DatabaseSync`'s `readOnly: true`. A missing path is not created. The open does not migrate, repair, or delete sidecars. `null` means the file passed. Any other result is one of these codes:
 
-1. `PRAGMA integrity_check` returns exactly `ok`. A malformed image is `integrity_failed`. A file that is not a database is `invalid_backup`.
-2. `schema_migrations` has maximum version 2, the version this adapter writes. Version 1 and version 3 are `unsupported_schema`. Validation does not migrate.
-3. The operational tables and `audit_meta` are present. A missing table is `invalid_backup`.
-4. `PRAGMA foreign_key_check` returns no rows.
-5. `audit_meta` uses `sha256` and the genesis this repository writes.
-6. Audit events and links are complete, ordered, and pass `verifyAuditChain`.
+| Code                    | Meaning                                                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `missing_database`      | The path is not there.                                                                                                              |
+| `permission_denied`     | The process cannot read the file.                                                                                                   |
+| `invalid_backup`        | The path is not a usable TrialRelay database. A directory, an empty file, an empty SQLite file, or a file missing a required table. |
+| `integrity_failed`      | The image is malformed or `integrity_check` is not `ok`.                                                                            |
+| `unsupported_schema`    | `schema_migrations` is not version 2. Version 1 and version 3 fail here. Validation does not migrate.                               |
+| `malformed_schema`      | Version 2 is recorded, but a required column is missing or its declared type differs from `SQLITE_ACCEPTED_COLUMNS`.                |
+| `foreign_key_violation` | `foreign_key_check` returns rows.                                                                                                   |
+| `invalid_audit_chain`   | Audit metadata, links, order, or hashes do not match the local chain.                                                               |
+
+An unexpected failure throws `sqlite_validation_defect`. That message is the code only. The cause is kept for the developer running the test. It is not a client payload.
+
+The acceptance checks are integrity, schema version, required tables and columns, foreign keys, and `verifyAuditChain`. Another process can replace the path between the existence check and the open. `immutable=1` also does not read uncheckpointed WAL frames that live only in a sidecar. Backup files produced by `backup()` are complete files, and those are what restore validates.
 
 A consistent rewrite of an event and its hash still verifies. That is a limit of the trust model. The chain is not tamper-proof. A privileged file owner can recompute it.
 
@@ -25,7 +33,7 @@ A progress-callback failure deletes the staging file this call created and does 
 
 `openSqliteDatabase` throws `sqlite_recovery_required` when a holding file, install marker, staging file, or rejected file for that path is present. It does not create a replacement database over an interrupted install.
 
-Results are `restored` or `failed` with one of: `invalid_backup`, `unsupported_schema`, `integrity_failed`, `foreign_key_violation`, `invalid_audit_chain`, `staging_failed`, `replacement_failed`, `post_install_failed`, `recovery_required`, `cleanup_failed`. `restored` is returned only after the installed file passes validation and the marker and holding file from that attempt are removed. Cleanup failure leaves both the new destination and the previous holding file.
+Results are `restored` or `failed` with one of the validation codes above, or `staging_failed`, `replacement_failed`, `post_install_failed`, `recovery_required`, or `cleanup_failed`. `restored` is returned only after the installed file passes validation and the marker and holding file from that attempt are removed. Cleanup failure leaves both the new destination and the previous holding file. A failed validation does not change the destination bytes and does not create an empty database.
 
 No HTTP restore route exists.
 
@@ -33,16 +41,17 @@ No HTTP restore route exists.
 
 Do not delete a file whose role is unclear.
 
-| What you see                                                                            | What to do                                                                                                                                                                                            |
-| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `validateSqliteDatabase` returns null                                                   | The file meets the local acceptance check.                                                                                                                                                            |
-| `invalid_backup`, `integrity_failed`, `foreign_key_violation`, or `invalid_audit_chain` | Do not install it. The current destination was not replaced.                                                                                                                                          |
-| `unsupported_schema`                                                                    | Do not install it. Restore will not migrate it.                                                                                                                                                       |
-| `staging_failed` or `replacement_failed`                                                | The destination is still the previous file. A later restore of a valid backup can proceed when no sidecar remains.                                                                                    |
-| `*.tr-holding`, `*.tr-installing`, or `*.tr-staging-*`                                  | Stop. The copy in `*.tr-holding` is the previous destination when this procedure moved it. Open is refused until a person identifies which file is current and moves the others out of the directory. |
-| `*.tr-rejected-*`                                                                       | A parked install that failed validation. Keep it until it has been identified. Open is refused while it remains beside the destination.                                                               |
-| `cleanup_failed`                                                                        | The destination passed validation and the previous file is still `*.tr-holding`. Open is refused so the extra file is not ignored.                                                                    |
-| `recovery_required`                                                                     | Do not retry restore until the sidecar files are identified. A retry will not delete them.                                                                                                            |
+| What you see                                                                                                | What to do                                                                                                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `validateSqliteDatabase` returns null                                                                       | The file meets the local acceptance check.                                                                                                                                                            |
+| `missing_database` or `permission_denied`                                                                   | Do not install it. The path was not created.                                                                                                                                                          |
+| `invalid_backup`, `malformed_schema`, `integrity_failed`, `foreign_key_violation`, or `invalid_audit_chain` | Do not install it. The current destination was not replaced.                                                                                                                                          |
+| `unsupported_schema`                                                                                        | Do not install it. Restore will not migrate it.                                                                                                                                                       |
+| `staging_failed` or `replacement_failed`                                                                    | The destination is still the previous file. A later restore of a valid backup can proceed when no sidecar remains.                                                                                    |
+| `*.tr-holding`, `*.tr-installing`, or `*.tr-staging-*`                                                      | Stop. The copy in `*.tr-holding` is the previous destination when this procedure moved it. Open is refused until a person identifies which file is current and moves the others out of the directory. |
+| `*.tr-rejected-*`                                                                                           | A parked install that failed validation. Keep it until it has been identified. Open is refused while it remains beside the destination.                                                               |
+| `cleanup_failed`                                                                                            | The destination passed validation and the previous file is still `*.tr-holding`. Open is refused so the extra file is not ignored.                                                                    |
+| `recovery_required`                                                                                         | Do not retry restore until the sidecar files are identified. A retry will not delete them.                                                                                                            |
 
 Power loss during rename was not tested. Durability of a successful rename across power loss is **UNVERIFIED**. POSIX permission bits and Windows ACLs were not changed by this procedure. ACLs remain **UNVERIFIED**.
 
