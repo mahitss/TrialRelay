@@ -4,7 +4,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { systemClock, OperationalService, type CommandOutcome } from "@trialrelay/application";
+import {
+  systemClock,
+  OperationalService,
+  type CommandOutcome,
+  type TrustedExecutionContext,
+} from "@trialrelay/application";
 import {
   openJsonDatabase,
   openMemoryDatabase,
@@ -14,7 +19,8 @@ import {
 } from "@trialrelay/infrastructure";
 
 import { assertDedicatedDemoFile } from "./demo-path.ts";
-import { demoFixtureNames, resolveDemoFixture, type DemoFixture } from "./demo-identity.ts";
+import { DemoContextProvider } from "./demo-context.ts";
+import { demoFixtureNames, type DemoFixture } from "./demo-identity.ts";
 import {
   cookieValue,
   csrfMatches,
@@ -77,6 +83,7 @@ export async function startCommandCenter(options: {
   const service = new OperationalService(database, systemClock);
   await seedSyntheticDemo(service, sites);
   const sessions = new DemoSessionStore(options.clock ?? { now: () => Date.now() });
+  const identities = new DemoContextProvider(options.mode);
   const diagnostics = options.diagnostics ?? { record() {} };
   let writesBlocked = false;
 
@@ -147,12 +154,12 @@ export async function startCommandCenter(options: {
       if (session === "expired") {
         throw publicError(401, "session_expired");
       }
-      const ctx = resolveDemoFixture(session.fixture, sites);
+      const ctx = identities.resolve(session.fixture, sites);
       if (ctx === null) {
         throw publicError(403, "permission_denied");
       }
       if (method === "GET" && url.pathname === "/api/session") {
-        sendJson(response, 200, sessionView(session, sites), correlationId);
+        sendJson(response, 200, sessionView(session, sites, identities), correlationId);
         diagnostics.record({ route, outcome: "applied", category: "session", correlationId });
         return;
       }
@@ -314,7 +321,7 @@ export async function startCommandCenter(options: {
       sessions.invalidate(sessionId.id);
     }
     const issued = sessions.create(fixture as DemoFixture);
-    const view = resolveDemoFixture(issued.fixture, sites);
+    const view = identities.resolve(issued.fixture, sites);
     sendJson(
       response,
       200,
@@ -382,8 +389,9 @@ function sessionView(
     absoluteExpiresAt: string;
   },
   sites: DemoSites,
+  identities: DemoContextProvider,
 ): Record<string, unknown> {
-  const view = resolveDemoFixture(session.fixture, sites);
+  const view = identities.resolve(session.fixture, sites);
   return {
     mode: "synthetic_demo",
     authenticated: false,
@@ -417,7 +425,7 @@ function readSessionId(request: IncomingMessage): {
 
 async function routeCommand(
   service: OperationalService,
-  ctx: NonNullable<ReturnType<typeof resolveDemoFixture>>,
+  ctx: TrustedExecutionContext,
   method: string,
   url: URL,
   body: Record<string, unknown>,

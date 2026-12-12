@@ -6,6 +6,8 @@ Status: M001 baseline, with later local controls noted below. This is an enginee
 
 M005 stores the chosen catalog entry in a server-side session. The browser no longer sends `X-Demo-Fixture`. Mutations require the loopback `Origin` and a CSRF token. Unknown fixture names are rejected. The process starts only when `TRIALRELAY_DEMO=local` and the command center mode is the local synthetic demo. See [m005-runtime-boundary.md](m005-runtime-boundary.md).
 
+M006 does not select a production store. Installation partitioning is not the product tenant. The demo provider cannot be constructed outside demo mode. See [tenant-authorization-matrix.md](tenant-authorization-matrix.md).
+
 Tested on the local HTTP boundary: another tenant's study id is not returned, a site fixture cannot read the other site, an AI fixture cannot accept evidence, a system fixture and a contributor cannot activate, a reused idempotency key with a different payload or an unauthorized fixture is rejected, a stale version conflicts, and activation is refused while readiness is `not_ready`. Reset deletes only the configured synthetic file.
 
 Not claimed: Forge authentication, production identity, multi-process locking, or a tamper-proof audit ledger. `decideActivation` still trusts the actor kind supplied by the trusted context. The demo catalog is that context for local development only.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M006 — Platform readiness
+
+- Documented persistence requirements and compared Forge KVS, Forge SQL, an external database, and the JSON adapter. No engine is selected.
+- Added a read-only migration assessment, a demo context provider that refuses other modes, and conformance tests for the memory and JSON adapters.
+
 ### M005 — Runtime security and operational integrity
 
 - Replaced the per-request demo fixture header with an HttpOnly session cookie, CSRF token, and loopback origin check.
