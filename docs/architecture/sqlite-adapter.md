@@ -8,4 +8,6 @@ Status: Local spike on Node.js 24.11.0, SQLite 3.50.4, driver `node:sqlite`. The
 
 The adapter does not replace the JSON demo file. The command center still uses JSON.
 
+`backupSqliteDatabase` copies through Node's `backup()` API. `restoreSqliteDatabase` refuses a file that fails `integrity_check`. A copy of the main file while the WAL still holds a commit is not a backup. See [database backup and recovery](database-backup-recovery.md). The driver remains experimental. [ADR-0021](../decisions/ADR-0021-sqlite-driver-selection.md) does not select a stable driver.
+
 A thrown error before commit rolls the transaction back (`not_committed`). A returned result means the commit finished (`committed`). This adapter does not use `committed_follow_up_required`. A crash after a successful commit leaves the row. A crash before commit leaves no row. A client timeout is not treated as proof of rollback.

@@ -93,6 +93,8 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
+M009 specifies a self-hosted authentication boundary and tests local SQLite backup and restart. No issuer is configured, the SQLite driver stays experimental, and no production platform is selected. See [docs/milestones/M009-self-hosted-operational-readiness.md](docs/milestones/M009-self-hosted-operational-readiness.md).
+
 M008 compares where that process could run. Forge is not a host for the SQLite file under current platform rules, and no production platform is selected. See [docs/milestones/M008-runtime-platform-feasibility.md](docs/milestones/M008-runtime-platform-feasibility.md).
 
 M007 adds a local SQLite adapter for transaction experiments. Node marks `node:sqlite` experimental, and the JSON demo store remains. See [docs/milestones/M007-sqlite-transactional-spike.md](docs/milestones/M007-sqlite-transactional-spike.md).

@@ -15,6 +15,6 @@
 | Planted schema version 3                            | Open throws `sqlite_migration_unsupported`.                            |
 | Tenant migration throws before commit               | Schema version stays 1.                                                |
 
-Backup in this spike is a copy of the database file after a checkpoint, plus `integrity_check`. There is no separate backup service. Restoring means putting a known-good file back and opening it again. An interrupted version-1 migration rolls back with the transaction, so the migration row is not recorded.
+An interrupted version-1 migration rolls back with the transaction, so the migration row is not recorded. Online backup is `backup()`, not a copy of the main file while WAL is active. See [database backup and recovery](database-backup-recovery.md).
 
 A database administrator who can rewrite the file can also recompute the audit hashes. No zero-cost independent checkpoint was added. The chain remains tamper-evident only against edits that forget to rebuild it.
