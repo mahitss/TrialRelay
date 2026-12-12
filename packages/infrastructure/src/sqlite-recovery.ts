@@ -4,8 +4,8 @@ import {
   existsSync,
   openSync,
   readdirSync,
+  lstatSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -34,12 +34,25 @@ export type SqliteFileCode =
   | "unsupported_schema"
   | "integrity_failed"
   | "foreign_key_violation"
-  | "invalid_audit_chain";
+  | "invalid_audit_chain"
+  | "domain_invariant";
 
 export interface SqliteValidationFaults {
   /** Test seam. Throws `sqlite_validation_defect` after a read-only open. */
   readonly unexpected?: boolean;
+  /** Test seam. Runs after the path check and before SQLite opens the file. */
+  readonly beforeOpen?: () => void;
 }
+
+export type SqliteExitAfter =
+  | "before-staging"
+  | "during-staging"
+  | "after-staging"
+  | "after-marker"
+  | "after-holding"
+  | "after-installed"
+  | "after-marker-removed"
+  | "after-cleanup";
 
 export type SqliteRestoreCode =
   | SqliteFileCode
@@ -47,7 +60,8 @@ export type SqliteRestoreCode =
   | "replacement_failed"
   | "post_install_failed"
   | "recovery_required"
-  | "cleanup_failed";
+  | "cleanup_failed"
+  | "operation_busy";
 
 export type SqliteRestoreResult =
   | { readonly outcome: "restored" }
@@ -58,7 +72,8 @@ export type SqliteBackupCode =
   | "validation_failed"
   | "promotion_failed"
   | "cleanup_failed"
-  | "recovery_required";
+  | "recovery_required"
+  | "operation_busy";
 
 export type SqliteBackupResult =
   | { readonly outcome: "promoted"; readonly pages: number }
@@ -69,10 +84,12 @@ export interface SqliteRestoreFaults {
   readonly failReplace?: boolean;
   readonly failPostInstall?: boolean;
   readonly failCleanup?: boolean;
+  readonly exitAfter?: SqliteExitAfter;
 }
 
 export interface SqliteBackupOptions {
   readonly failProgress?: boolean;
+  readonly exitAfter?: SqliteExitAfter;
 }
 
 /**
@@ -92,6 +109,7 @@ export function sqliteRecoveryBlockers(filePath: string): readonly string[] {
     (name) =>
       name === `${base}.tr-holding` ||
       name === `${base}.tr-installing` ||
+      name === `${base}.tr-operation` ||
       name.startsWith(`${base}.tr-staging-`) ||
       name.startsWith(`${base}.tr-rejected-`),
   );
@@ -111,6 +129,7 @@ export function validateSqliteDatabase(
   if (presence !== "file") {
     return presence;
   }
+  faults.beforeOpen?.();
   let db: DatabaseSync;
   try {
     db = openImmutable(filePath);
@@ -129,7 +148,8 @@ export function validateSqliteDatabase(
 
 function classifyPath(filePath: string): "file" | SqliteFileCode {
   try {
-    if (!statSync(filePath).isFile()) {
+    const info = lstatSync(filePath);
+    if (info.isSymbolicLink() || !info.isFile()) {
       return "invalid_backup";
     }
     return "file";
@@ -194,6 +214,10 @@ function inspectDatabase(db: DatabaseSync): SqliteFileCode | null {
       return "invalid_backup";
     }
   }
+  const migrationColumns = columnShape(db, ["schema_migrations"]);
+  if (migrationColumns !== null) {
+    return migrationColumns;
+  }
   const version = schemaVersion(db);
   if (version !== SQLITE_SCHEMA_VERSION) {
     return "unsupported_schema";
@@ -205,7 +229,11 @@ function inspectDatabase(db: DatabaseSync): SqliteFileCode | null {
   if (foreignKeyViolations(db) > 0) {
     return "foreign_key_violation";
   }
-  return auditCode(db);
+  const audit = auditCode(db);
+  if (audit !== null) {
+    return audit;
+  }
+  return domainCode(db);
 }
 
 function integrityCode(db: DatabaseSync): SqliteFileCode | null {
@@ -233,8 +261,11 @@ function schemaVersion(db: DatabaseSync): number | null {
   }
 }
 
-function columnShape(db: DatabaseSync): SqliteFileCode | null {
-  for (const [table, columns] of Object.entries(SQLITE_ACCEPTED_COLUMNS)) {
+function columnShape(db: DatabaseSync, only?: readonly string[]): SqliteFileCode | null {
+  const entries = Object.entries(SQLITE_ACCEPTED_COLUMNS).filter(([table]) =>
+    only === undefined ? true : only.includes(table),
+  );
+  for (const [table, columns] of entries) {
     let rows: unknown[];
     try {
       rows = db.prepare(`PRAGMA table_info(${table})`).all();
@@ -290,6 +321,30 @@ function auditCode(db: DatabaseSync): SqliteFileCode | null {
     });
     if (chain !== null) {
       return "invalid_audit_chain";
+    }
+    return null;
+  } catch (error) {
+    return classifiedSqlite(error) ?? failDefect(error);
+  }
+}
+
+function domainCode(db: DatabaseSync): SqliteFileCode | null {
+  try {
+    const violations = db
+      .prepare(
+        `SELECT
+          (SELECT COUNT(*) FROM studies WHERE status != 'active' OR version < 1) +
+          (SELECT COUNT(*) FROM sites WHERE status NOT IN ('registered', 'activated') OR version < 1) +
+          (SELECT COUNT(*) FROM evidence WHERE state NOT IN ('submitted', 'accepted', 'rejected') OR version < 1) +
+          (SELECT COUNT(*) FROM activations
+            WHERE decision NOT IN ('activate', 'decline')
+               OR readiness NOT IN ('ready', 'not_ready')
+               OR version < 1) AS n`,
+      )
+      .get() as { n: number | bigint };
+    const count = typeof violations.n === "bigint" ? Number(violations.n) : violations.n;
+    if (count > 0) {
+      return "domain_invariant";
     }
     return null;
   } catch (error) {
@@ -359,47 +414,55 @@ export async function backupSqliteDatabase(
   destinationPath: string,
   options: SqliteBackupOptions = {},
 ): Promise<SqliteBackupResult> {
-  if (sqliteRecoveryBlockers(destinationPath).length > 0) {
-    return { outcome: "failed", code: "recovery_required" };
+  const gate = acquireOperation(destinationPath);
+  if (gate !== null) {
+    return { outcome: "failed", code: gate };
   }
-  const staging = stagedPath(destinationPath);
-  let source: DatabaseSync | undefined;
-  let pages: number;
   try {
-    source = new DatabaseSync(sourcePath);
-    source.exec("PRAGMA busy_timeout = 5000");
-    pages = await backup(source, staging, {
-      rate: options.failProgress === true ? 1 : 100,
-      progress() {
-        if (options.failProgress === true) {
-          throw new Error("backup_interrupted");
-        }
-      },
-    });
-  } catch {
-    removeOwned(staging);
-    return { outcome: "failed", code: "backup_failed" };
+    stop(options.exitAfter, "before-staging");
+    const staging = stagedPath(destinationPath);
+    let source: DatabaseSync | undefined;
+    let pages: number;
+    try {
+      source = new DatabaseSync(sourcePath);
+      source.exec("PRAGMA busy_timeout = 5000");
+      pages = await backup(source, staging, {
+        rate: options.failProgress === true ? 1 : 100,
+        progress() {
+          if (options.failProgress === true) {
+            throw new Error("backup_interrupted");
+          }
+        },
+      });
+    } catch {
+      removeOwned(staging);
+      return { outcome: "failed", code: "backup_failed" };
+    } finally {
+      closeQuietly(source);
+    }
+    stop(options.exitAfter, "after-staging");
+    const staged = validateSqliteDatabase(staging);
+    if (staged !== null) {
+      if (!removeOwned(staging)) {
+        return { outcome: "failed", code: "recovery_required" };
+      }
+      return { outcome: "failed", code: "validation_failed" };
+    }
+    const installed = installStaged(staging, destinationPath, {});
+    if (installed.outcome === "failed") {
+      if (installed.code === "replacement_failed") {
+        return { outcome: "failed", code: "promotion_failed" };
+      }
+      if (installed.code === "cleanup_failed" || installed.code === "recovery_required") {
+        return { outcome: "failed", code: installed.code };
+      }
+      return { outcome: "failed", code: "validation_failed" };
+    }
+    stop(options.exitAfter, "after-cleanup");
+    return { outcome: "promoted", pages };
   } finally {
-    closeQuietly(source);
+    releaseOperation(destinationPath);
   }
-  const staged = validateSqliteDatabase(staging);
-  if (staged !== null) {
-    if (!removeOwned(staging)) {
-      return { outcome: "failed", code: "recovery_required" };
-    }
-    return { outcome: "failed", code: "validation_failed" };
-  }
-  const installed = installStaged(staging, destinationPath, {});
-  if (installed.outcome === "failed") {
-    if (installed.code === "replacement_failed") {
-      return { outcome: "failed", code: "promotion_failed" };
-    }
-    if (installed.code === "cleanup_failed" || installed.code === "recovery_required") {
-      return { outcome: "failed", code: installed.code };
-    }
-    return { outcome: "failed", code: "validation_failed" };
-  }
-  return { outcome: "promoted", pages };
 }
 
 export async function restoreSqliteDatabase(
@@ -407,9 +470,23 @@ export async function restoreSqliteDatabase(
   destinationPath: string,
   faults: SqliteRestoreFaults = {},
 ): Promise<SqliteRestoreResult> {
-  if (sqliteRecoveryBlockers(destinationPath).length > 0) {
-    return { outcome: "failed", code: "recovery_required" };
+  const gate = acquireOperation(destinationPath);
+  if (gate !== null) {
+    return { outcome: "failed", code: gate };
   }
+  try {
+    return await restoreHeld(backupPath, destinationPath, faults);
+  } finally {
+    releaseOperation(destinationPath);
+  }
+}
+
+async function restoreHeld(
+  backupPath: string,
+  destinationPath: string,
+  faults: SqliteRestoreFaults,
+): Promise<SqliteRestoreResult> {
+  stop(faults.exitAfter, "before-staging");
   const sourceCode = validateSqliteDatabase(backupPath);
   if (sourceCode !== null) {
     return { outcome: "failed", code: sourceCode };
@@ -418,6 +495,10 @@ export async function restoreSqliteDatabase(
     return { outcome: "failed", code: "staging_failed" };
   }
   const staging = stagedPath(destinationPath);
+  if (faults.exitAfter === "during-staging") {
+    writeFileSync(staging, Buffer.alloc(32));
+    process.exit(1);
+  }
   let source: DatabaseSync | undefined;
   try {
     source = new DatabaseSync(backupPath);
@@ -429,6 +510,7 @@ export async function restoreSqliteDatabase(
   } finally {
     closeQuietly(source);
   }
+  stop(faults.exitAfter, "after-staging");
   const stagedCode = validateSqliteDatabase(staging);
   if (stagedCode !== null) {
     if (!removeOwned(staging)) {
@@ -452,6 +534,7 @@ function installStaged(
     removeOwned(staging);
     return { outcome: "failed", code: "staging_failed" };
   }
+  stop(faults.exitAfter, "after-marker");
   if (faults.failReplace === true) {
     const markerGone = removeOwned(marker);
     const stagingGone = removeOwned(staging);
@@ -476,11 +559,13 @@ function installStaged(
     removeOwned(staging);
     return { outcome: "failed", code: "replacement_failed" };
   }
+  stop(faults.exitAfter, "after-holding");
   try {
     renameSync(staging, destination);
   } catch {
     return { outcome: "failed", code: "recovery_required" };
   }
+  stop(faults.exitAfter, "after-installed");
   return finishInstall(destination, marker, holding, faults);
 }
 
@@ -511,10 +596,39 @@ function finishInstall(
   if (!removeOwned(marker)) {
     return { outcome: "failed", code: "cleanup_failed" };
   }
+  stop(faults.exitAfter, "after-marker-removed");
   if (holding !== null && (faults.failCleanup === true || !removeOwned(holding))) {
     return { outcome: "failed", code: "cleanup_failed" };
   }
+  stop(faults.exitAfter, "after-cleanup");
   return { outcome: "restored" };
+}
+
+function acquireOperation(destination: string): "operation_busy" | "recovery_required" | null {
+  const blockers = sqliteRecoveryBlockers(destination);
+  const operation = `${path.basename(destination)}.tr-operation`;
+  if (blockers.includes(operation)) {
+    return "operation_busy";
+  }
+  if (blockers.length > 0) {
+    return "recovery_required";
+  }
+  try {
+    writeFileSync(`${destination}.tr-operation`, `${String(process.pid)}\n`, { flag: "wx" });
+    return null;
+  } catch {
+    return "operation_busy";
+  }
+}
+
+function releaseOperation(destination: string): void {
+  removeOwned(`${destination}.tr-operation`);
+}
+
+function stop(actual: SqliteExitAfter | undefined, point: SqliteExitAfter): void {
+  if (actual === point) {
+    process.exit(1);
+  }
 }
 
 function stagedPath(destination: string): string {
