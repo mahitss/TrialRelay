@@ -93,6 +93,8 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
+M008 compares where that process could run. Forge is not a host for the SQLite file under current platform rules, and no production platform is selected. See [docs/milestones/M008-runtime-platform-feasibility.md](docs/milestones/M008-runtime-platform-feasibility.md).
+
 M007 adds a local SQLite adapter for transaction experiments. Node marks `node:sqlite` experimental, and the JSON demo store remains. See [docs/milestones/M007-sqlite-transactional-spike.md](docs/milestones/M007-sqlite-transactional-spike.md).
 
 M006 compares persistence options and does not select one. Forge SQL and Forge KVS remain unverified on a development site. See [docs/milestones/M006-platform-readiness.md](docs/milestones/M006-platform-readiness.md) and [docs/architecture/storage-option-matrix.md](docs/architecture/storage-option-matrix.md).
