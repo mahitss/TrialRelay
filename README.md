@@ -93,7 +93,9 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
-M010 separates a live WAL database from a finished backup and fails closed when a backup or restore process exits mid-step. See [docs/milestones/M010-snapshot-recovery-assurance.md](docs/milestones/M010-snapshot-recovery-assurance.md).
+M010.1 deletes an operation lock only when its random token still matches, and tests two backup processes plus eight writers. See [docs/milestones/M010-1-concurrency-recovery-qualification.md](docs/milestones/M010-1-concurrency-recovery-qualification.md).
+
+M010 separates a live WAL database from a finished backup and fails closed when a backup or restore process exits mid-step. It is merged as pull request #28. See [docs/milestones/M010-snapshot-recovery-assurance.md](docs/milestones/M010-snapshot-recovery-assurance.md).
 
 M009.2 opens SQLite validation read-only, so a check cannot create the file it inspects. It is merged as pull request #27. See [docs/milestones/M009-2-readonly-validation.md](docs/milestones/M009-2-readonly-validation.md). M009.1 is the local recovery and shutdown hardening on the experimental SQLite adapter. A restore must pass the application checks, and graceful shutdown does not close over accepted work. No production platform is selected. See [docs/milestones/M009-self-hosted-operational-readiness.md](docs/milestones/M009-self-hosted-operational-readiness.md).
 

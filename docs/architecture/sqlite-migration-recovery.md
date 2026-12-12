@@ -6,4 +6,4 @@
 
 Restore of a version-1 file is refused. Restore of a version-2 snapshot is the supported path.
 
-A process kill during migration was not added as a new experiment beyond the existing rollback test. Power loss during migration is unverified.
+A child process that exits before the version-2 commit leaves version 1. Exit after that commit leaves version 2 and `integrity_check` ok. Power loss during migration is unverified. See `tests/integration/m010-1-migration-crash.test.ts`.

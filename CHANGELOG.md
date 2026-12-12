@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M010.1 — Lock ownership and contention
+
+- An operation lock is deleted only when its random token is still the one this call wrote.
+- Two backup processes, eight writers, a busy timeout, and a migration process exit are covered by tests.
+
 ### M010 — Snapshot and recovery assurance
 
 - A main-file copy is not treated as a backup while WAL frames still hold a commit. The online backup API keeps that commit.

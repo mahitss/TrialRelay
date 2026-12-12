@@ -38,8 +38,11 @@ export interface SqliteFaults {
   readonly failAfterAuditRow?: boolean;
 }
 
+export type MigrationExit = "before-begin" | "after-begin" | "before-commit" | "after-commit";
+
 export interface SqliteOpenOptions {
   readonly failTenantMigration?: boolean;
+  readonly exitMigrationAt?: MigrationExit;
 }
 
 export interface SqliteOperationalDatabase {
@@ -62,7 +65,7 @@ export function openSqliteDatabase(
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA foreign_keys = ON");
   db.exec("PRAGMA journal_mode = WAL");
-  migrate(db, options.failTenantMigration === true);
+  migrate(db, options.failTenantMigration === true, options.exitMigrationAt);
   return new SqliteDatabase(db);
 }
 
@@ -76,7 +79,11 @@ export function sqliteVersion(): string {
   }
 }
 
-function migrate(db: DatabaseSync, failTenantMigration: boolean): void {
+function migrate(
+  db: DatabaseSync,
+  failTenantMigration: boolean,
+  exitMigrationAt?: MigrationExit,
+): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
     applied_at TEXT NOT NULL
@@ -89,7 +96,7 @@ function migrate(db: DatabaseSync, failTenantMigration: boolean): void {
     throw new Error("sqlite_migration_unsupported");
   }
   if (current === 1) {
-    applyTenantMigration(db, failTenantMigration);
+    applyTenantMigration(db, failTenantMigration, exitMigrationAt);
     return;
   }
   if (current !== 0) {
@@ -113,7 +120,7 @@ function migrate(db: DatabaseSync, failTenantMigration: boolean): void {
     throw error;
   }
   if (currentVersion(db) === 1) {
-    applyTenantMigration(db, failTenantMigration);
+    applyTenantMigration(db, failTenantMigration, exitMigrationAt);
   }
 }
 
@@ -148,10 +155,20 @@ function assertTenantConsistency(db: DatabaseSync): void {
   }
 }
 
-function applyTenantMigration(db: DatabaseSync, fail: boolean): void {
+function applyTenantMigration(
+  db: DatabaseSync,
+  fail: boolean,
+  exitMigrationAt?: MigrationExit,
+): void {
   assertTenantConsistency(db);
+  if (exitMigrationAt === "before-begin") {
+    process.exit(1);
+  }
   db.exec("PRAGMA foreign_keys = OFF");
   db.exec("BEGIN IMMEDIATE");
+  if (exitMigrationAt === "after-begin") {
+    process.exit(1);
+  }
   try {
     if (fail) {
       throw new Error("sqlite_migration_interrupted");
@@ -160,6 +177,9 @@ function applyTenantMigration(db: DatabaseSync, fail: boolean): void {
     db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?)").run(
       new Date().toISOString(),
     );
+    if (exitMigrationAt === "before-commit") {
+      process.exit(1);
+    }
     db.exec("COMMIT");
   } catch (error) {
     if (db.isTransaction) {
@@ -168,6 +188,9 @@ function applyTenantMigration(db: DatabaseSync, fail: boolean): void {
     throw error;
   } finally {
     db.exec("PRAGMA foreign_keys = ON");
+  }
+  if (exitMigrationAt === "after-commit") {
+    process.exit(1);
   }
 }
 
