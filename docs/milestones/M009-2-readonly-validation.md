@@ -1,6 +1,6 @@
 # M009.2 — Read-only validation
 
-Status: Local hardening. Not merged. Not a production system. The SQLite driver remains experimental. Stable-driver selection remains NO-GO.
+Status: Merged. Pull request #27. Merge commit `a6622654870d0854e5c5a47c30d92bfda56cfd57` on 2026-12-12. CI runs [49006346472](https://github.com/mahitss/TrialRelay/actions/runs/49006346472) and [49006366379](https://github.com/mahitss/TrialRelay/actions/runs/49006366379) passed. Not a production system. The SQLite driver remains experimental. Stable-driver selection remains NO-GO.
 
 ## Baseline
 

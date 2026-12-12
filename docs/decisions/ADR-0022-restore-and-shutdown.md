@@ -17,7 +17,7 @@ A backup or restore is accepted only after `validateSqliteDatabase` passes on a 
 
 Operators must identify sidecar files before the database will open again. Power-loss durability of rename is unverified. The driver remains the experimental `node:sqlite` module. No production restore API was added.
 
-M009.2 opens validation with `readOnly: true` and `immutable=1`. A missing path is not created. Expected invalid files return a code. An unexpected failure throws `sqlite_validation_defect` instead of being reported as `invalid_backup`.
+M009.2 opens validation with `readOnly: true` and `immutable=1`. A missing path is not created. Expected invalid files return a code. An unexpected failure throws `sqlite_validation_defect` instead of being reported as `invalid_backup`. M010 keeps that open for standalone snapshots and uses the backup API for a live WAL database. See [ADR-0023](ADR-0023-sqlite-snapshot-consistency.md).
 
 ## Evidence
 

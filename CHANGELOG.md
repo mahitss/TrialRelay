@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### M010 — Snapshot and recovery assurance
+
+- A main-file copy is not treated as a backup while WAL frames still hold a commit. The online backup API keeps that commit.
+- Backup and restore take a destination lock. A process that exits leaves the lock, and the next open fails closed.
+- A missing `schema_migrations.version` column is `malformed_schema`. Illegal stored values are `domain_invariant`.
+
 ### M009.2 — Read-only validation
 
 - Database validation now opens with `immutable=1` and `readOnly: true`, so a missing path is not created.

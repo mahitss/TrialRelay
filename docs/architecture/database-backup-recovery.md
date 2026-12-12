@@ -25,7 +25,9 @@ A consistent rewrite of an event and its hash still verifies. That is a limit of
 
 `backupSqliteDatabase` opens its own connection to the source and closes that connection on both success and failure. The caller's connection can stay open. The copy is written to a unique `*.tr-staging-*` file, validated, and only then renamed into place. On Windows, rename does not replace an existing file, so the previous backup is first renamed to `*.tr-holding`. If promotion fails before that rename, the previous backup stays where it is. If the previous file has already been moved and the new file cannot be installed, the result is `recovery_required` and the holding file is left in place.
 
-A progress-callback failure deletes the staging file this call created and does not replace the previous backup. A raw copy of the main file while the WAL still holds a commit is not a backup.
+A progress-callback failure deletes the staging file this call created and does not replace the previous backup. A raw copy of the main file while the WAL still holds a commit is not a backup. `backup()` includes that commit. `validateSqliteDatabase` does not read the WAL sidecar. See [ADR-0023](../decisions/ADR-0023-sqlite-snapshot-consistency.md).
+
+Backup and restore create `.tr-operation` with an exclusive create. A second caller gets `operation_busy` and does not delete the first caller's files. Process exit leaves the lock. The next open is `sqlite_recovery_required`.
 
 ## Restore
 
