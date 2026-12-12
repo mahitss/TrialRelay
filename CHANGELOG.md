@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### M008 — Runtime feasibility
+
+- Compared Forge, a Node server, a self-hosted process, and the local demo. No production platform is selected.
+- Recorded that a durable SQLite file is outside Forge's published disk rules. Whether `node:sqlite` loads there was not tested.
+- Set the SQLite busy timeout before switching the journal to WAL so a second process can wait instead of failing at open.
+
 ### M007.1 — SQLite integrity remediation
 
 - A failed SQLite `COMMIT` now rolls back only while the driver still reports an open transaction. A failed rollback disables the connection.
