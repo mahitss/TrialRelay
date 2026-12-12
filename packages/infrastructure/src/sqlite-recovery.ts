@@ -3,6 +3,7 @@ import {
   closeSync,
   existsSync,
   openSync,
+  readFileSync,
   readdirSync,
   lstatSync,
   renameSync,
@@ -61,7 +62,8 @@ export type SqliteRestoreCode =
   | "post_install_failed"
   | "recovery_required"
   | "cleanup_failed"
-  | "operation_busy";
+  | "operation_busy"
+  | "lock_not_owned";
 
 export type SqliteRestoreResult =
   | { readonly outcome: "restored" }
@@ -73,7 +75,8 @@ export type SqliteBackupCode =
   | "promotion_failed"
   | "cleanup_failed"
   | "recovery_required"
-  | "operation_busy";
+  | "operation_busy"
+  | "lock_not_owned";
 
 export type SqliteBackupResult =
   | { readonly outcome: "promoted"; readonly pages: number }
@@ -85,11 +88,13 @@ export interface SqliteRestoreFaults {
   readonly failPostInstall?: boolean;
   readonly failCleanup?: boolean;
   readonly exitAfter?: SqliteExitAfter;
+  readonly beforeRelease?: (lockPath: string) => void;
 }
 
 export interface SqliteBackupOptions {
   readonly failProgress?: boolean;
   readonly exitAfter?: SqliteExitAfter;
+  readonly beforeRelease?: (lockPath: string) => void;
 }
 
 /**
@@ -414,9 +419,9 @@ export async function backupSqliteDatabase(
   destinationPath: string,
   options: SqliteBackupOptions = {},
 ): Promise<SqliteBackupResult> {
-  const gate = acquireOperation(destinationPath);
-  if (gate !== null) {
-    return { outcome: "failed", code: gate };
+  const hold = acquireOperation(destinationPath, "backup");
+  if (typeof hold === "string") {
+    return { outcome: "failed", code: hold };
   }
   try {
     stop(options.exitAfter, "before-staging");
@@ -459,9 +464,14 @@ export async function backupSqliteDatabase(
       return { outcome: "failed", code: "validation_failed" };
     }
     stop(options.exitAfter, "after-cleanup");
-    return { outcome: "promoted", pages };
+    return settle(
+      destinationPath,
+      hold.token,
+      { outcome: "promoted" as const, pages },
+      options.beforeRelease,
+    );
   } finally {
-    releaseOperation(destinationPath);
+    releaseOperation(destinationPath, hold.token);
   }
 }
 
@@ -470,14 +480,15 @@ export async function restoreSqliteDatabase(
   destinationPath: string,
   faults: SqliteRestoreFaults = {},
 ): Promise<SqliteRestoreResult> {
-  const gate = acquireOperation(destinationPath);
-  if (gate !== null) {
-    return { outcome: "failed", code: gate };
+  const hold = acquireOperation(destinationPath, "restore");
+  if (typeof hold === "string") {
+    return { outcome: "failed", code: hold };
   }
   try {
-    return await restoreHeld(backupPath, destinationPath, faults);
+    const result = await restoreHeld(backupPath, destinationPath, faults);
+    return settle(destinationPath, hold.token, result, faults.beforeRelease);
   } finally {
-    releaseOperation(destinationPath);
+    releaseOperation(destinationPath, hold.token);
   }
 }
 
@@ -604,7 +615,16 @@ function finishInstall(
   return { outcome: "restored" };
 }
 
-function acquireOperation(destination: string): "operation_busy" | "recovery_required" | null {
+const LOCK_MAGIC = "trialrelay-operation-lock-v1";
+
+interface OperationHold {
+  readonly token: string;
+}
+
+function acquireOperation(
+  destination: string,
+  kind: "backup" | "restore",
+): OperationHold | "operation_busy" | "recovery_required" {
   const blockers = sqliteRecoveryBlockers(destination);
   const operation = `${path.basename(destination)}.tr-operation`;
   if (blockers.includes(operation)) {
@@ -613,16 +633,57 @@ function acquireOperation(destination: string): "operation_busy" | "recovery_req
   if (blockers.length > 0) {
     return "recovery_required";
   }
+  const token = randomBytes(32).toString("hex");
+  const body = `${LOCK_MAGIC}\n${token}\n${String(process.pid)}\n${kind}\n`;
   try {
-    writeFileSync(`${destination}.tr-operation`, `${String(process.pid)}\n`, { flag: "wx" });
-    return null;
+    writeFileSync(`${destination}.tr-operation`, body, { flag: "wx" });
   } catch {
     return "operation_busy";
   }
+  return { token };
 }
 
-function releaseOperation(destination: string): void {
-  removeOwned(`${destination}.tr-operation`);
+function releaseOperation(
+  destination: string,
+  token: string,
+): "released" | "missing" | "not_owned" {
+  const file = `${destination}.tr-operation`;
+  if (!existsSync(file)) {
+    return "missing";
+  }
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return "not_owned";
+  }
+  const lines = text.split("\n");
+  if (lines[0] !== LOCK_MAGIC || lines[1] !== token) {
+    return "not_owned";
+  }
+  try {
+    unlinkSync(file);
+  } catch {
+    return "not_owned";
+  }
+  return "released";
+}
+
+function settle<T extends { readonly outcome: string }>(
+  destination: string,
+  token: string,
+  result: T,
+  beforeRelease?: (lockPath: string) => void,
+): T | { readonly outcome: "failed"; readonly code: "lock_not_owned" } {
+  beforeRelease?.(`${destination}.tr-operation`);
+  const released = releaseOperation(destination, token);
+  if (released === "released") {
+    return result;
+  }
+  if (result.outcome === "failed") {
+    return result;
+  }
+  return { outcome: "failed", code: "lock_not_owned" };
 }
 
 function stop(actual: SqliteExitAfter | undefined, point: SqliteExitAfter): void {

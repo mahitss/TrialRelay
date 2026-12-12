@@ -27,7 +27,7 @@ export {
   sqliteVersion,
 } from "./sqlite-database.ts";
 export type { SqliteShutdownResult, SqliteSnapshot } from "./sqlite-database.ts";
-export type { SqliteFaults, SqliteOperationalDatabase } from "./sqlite-database.ts";
+export type { MigrationExit, SqliteFaults, SqliteOperationalDatabase } from "./sqlite-database.ts";
 export {
   backupSqliteDatabase,
   restoreSqliteDatabase,

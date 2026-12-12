@@ -13,6 +13,6 @@ Process exit was used. Power loss was not.
 | Cleanup pending           | New destination and holding        | Refused | Refused                                 | Both copies                                                                                            |
 | Clean                     | Destination only, lock released    | Allowed | Allowed                                 | The destination                                                                                        |
 
-`tests/integration/m010-crash-recovery.test.ts` exits the child at `before-staging`, `during-staging`, `after-staging`, `after-marker`, `after-holding`, `after-installed`, `after-marker-removed`, and `after-cleanup`. Each left `.tr-operation` and the next open threw `sqlite_recovery_required`. A later restore did not delete that lock.
+`tests/integration/m010-crash-recovery.test.ts` exits the child at `before-staging`, `during-staging`, `after-staging`, `after-marker`, `after-holding`, `after-installed`, `after-marker-removed`, and `after-cleanup`. Each left `.tr-operation` and the next open threw `sqlite_recovery_required`. A later restore did not delete that lock. M010.1 deletes that file only when the random token still matches the process that created it.
 
 Some of the fifteen named instants are the same filesystem state because the process does not yield between them. Those are not separate crash points.
