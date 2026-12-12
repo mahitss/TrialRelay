@@ -89,12 +89,14 @@ export interface SqliteRestoreFaults {
   readonly failCleanup?: boolean;
   readonly exitAfter?: SqliteExitAfter;
   readonly beforeRelease?: (lockPath: string) => void;
+  readonly beforeUnlink?: () => void;
 }
 
 export interface SqliteBackupOptions {
   readonly failProgress?: boolean;
   readonly exitAfter?: SqliteExitAfter;
   readonly beforeRelease?: (lockPath: string) => void;
+  readonly beforeUnlink?: () => void;
 }
 
 /**
@@ -469,6 +471,7 @@ export async function backupSqliteDatabase(
       hold.token,
       { outcome: "promoted" as const, pages },
       options.beforeRelease,
+      options.beforeUnlink,
     );
   } finally {
     releaseOperation(destinationPath, hold.token);
@@ -486,7 +489,7 @@ export async function restoreSqliteDatabase(
   }
   try {
     const result = await restoreHeld(backupPath, destinationPath, faults);
-    return settle(destinationPath, hold.token, result, faults.beforeRelease);
+    return settle(destinationPath, hold.token, result, faults.beforeRelease, faults.beforeUnlink);
   } finally {
     releaseOperation(destinationPath, hold.token);
   }
@@ -646,19 +649,14 @@ function acquireOperation(
 function releaseOperation(
   destination: string,
   token: string,
+  beforeUnlink?: () => void,
 ): "released" | "missing" | "not_owned" {
   const file = `${destination}.tr-operation`;
-  if (!existsSync(file)) {
-    return "missing";
+  if (!ownsLock(file, token)) {
+    return existsSync(file) ? "not_owned" : "missing";
   }
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch {
-    return "not_owned";
-  }
-  const lines = text.split("\n");
-  if (lines[0] !== LOCK_MAGIC || lines[1] !== token) {
+  beforeUnlink?.();
+  if (!ownsLock(file, token)) {
     return "not_owned";
   }
   try {
@@ -669,14 +667,29 @@ function releaseOperation(
   return "released";
 }
 
+function ownsLock(file: string, token: string): boolean {
+  if (!existsSync(file)) {
+    return false;
+  }
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return false;
+  }
+  const lines = text.split("\n");
+  return lines[0] === LOCK_MAGIC && lines[1] === token;
+}
+
 function settle<T extends { readonly outcome: string }>(
   destination: string,
   token: string,
   result: T,
   beforeRelease?: (lockPath: string) => void,
+  beforeUnlink?: () => void,
 ): T | { readonly outcome: "failed"; readonly code: "lock_not_owned" } {
   beforeRelease?.(`${destination}.tr-operation`);
-  const released = releaseOperation(destination, token);
+  const released = releaseOperation(destination, token, beforeUnlink);
   if (released === "released") {
     return result;
   }
