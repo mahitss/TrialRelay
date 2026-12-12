@@ -19,24 +19,37 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 
 import { SQLITE_MIGRATION_V1, SQLITE_SCHEMA_VERSION } from "./sqlite-schema.ts";
 
+export type SqliteConnectionState = "open" | "unusable" | "closed";
+
 export interface SqliteFaults {
   readonly failNextAuditAppend?: boolean;
   readonly failNextIdempotencyWrite?: boolean;
   readonly failBeforeCommit?: boolean;
+  readonly failCommit?: "before" | "after";
+  readonly failRollback?: boolean;
+  readonly failAfterAuditRow?: boolean;
+}
+
+export interface SqliteOpenOptions {
+  readonly failTenantMigration?: boolean;
 }
 
 export interface SqliteOperationalDatabase {
   transact<T>(work: (tx: UnitOfWork) => Promise<T> | T): Promise<T>;
   close(): void;
   setFaults(faults: SqliteFaults): void;
+  connectionState(): SqliteConnectionState;
 }
 
-export function openSqliteDatabase(filePath: string): SqliteOperationalDatabase {
+export function openSqliteDatabase(
+  filePath: string,
+  options: SqliteOpenOptions = {},
+): SqliteOperationalDatabase {
   const db = new DatabaseSync(filePath);
   db.exec("PRAGMA foreign_keys = ON");
   db.exec("PRAGMA journal_mode = WAL");
   db.exec("PRAGMA busy_timeout = 5000");
-  migrate(db);
+  migrate(db, options.failTenantMigration === true);
   return new SqliteDatabase(db);
 }
 
@@ -50,7 +63,7 @@ export function sqliteVersion(): string {
   }
 }
 
-function migrate(db: DatabaseSync): void {
+function migrate(db: DatabaseSync, failTenantMigration: boolean): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
     applied_at TEXT NOT NULL
@@ -61,6 +74,10 @@ function migrate(db: DatabaseSync): void {
   }
   if (current > SQLITE_SCHEMA_VERSION) {
     throw new Error("sqlite_migration_unsupported");
+  }
+  if (current === 1) {
+    applyTenantMigration(db, failTenantMigration);
+    return;
   }
   if (current !== 0) {
     throw new Error("sqlite_migration_gap");
@@ -74,13 +91,70 @@ function migrate(db: DatabaseSync): void {
       integrity.genesis,
     );
     db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(
-      SQLITE_SCHEMA_VERSION,
+      1,
       new Date().toISOString(),
     );
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
+  }
+  if (currentVersion(db) === 1) {
+    applyTenantMigration(db, failTenantMigration);
+  }
+}
+
+function assertTenantConsistency(db: DatabaseSync): void {
+  const checks = [
+    `SELECT COUNT(*) AS n FROM sites s LEFT JOIN studies st
+      ON st.tenant_id = s.tenant_id AND st.id = s.study_id WHERE st.id IS NULL`,
+    `SELECT COUNT(*) AS n FROM protocols p LEFT JOIN studies st
+      ON st.tenant_id = p.tenant_id AND st.id = p.study_id WHERE st.id IS NULL`,
+    `SELECT COUNT(*) AS n FROM amendments a JOIN protocols p ON p.id = a.protocol_id
+      WHERE p.tenant_id != a.tenant_id OR p.study_id != a.study_id`,
+    `SELECT COUNT(*) AS n FROM plans pl LEFT JOIN amendments a
+      ON a.tenant_id = pl.tenant_id AND a.id = pl.amendment_id WHERE a.id IS NULL`,
+    `SELECT COUNT(*) AS n FROM tasks t
+      LEFT JOIN sites s ON s.tenant_id = t.tenant_id AND s.id = t.site_id AND s.study_id = t.study_id
+      WHERE s.id IS NULL`,
+    `SELECT COUNT(*) AS n FROM tasks t
+      LEFT JOIN amendments a ON a.tenant_id = t.tenant_id AND a.id = t.amendment_id AND a.study_id = t.study_id
+      WHERE a.id IS NULL`,
+    `SELECT COUNT(*) AS n FROM evidence e
+      LEFT JOIN tasks t ON t.tenant_id = e.tenant_id AND t.id = e.task_id AND t.site_id = e.site_id
+      WHERE t.id IS NULL`,
+    `SELECT COUNT(*) AS n FROM activations a
+      LEFT JOIN sites s ON s.tenant_id = a.tenant_id AND s.id = a.site_id AND s.study_id = a.study_id
+      WHERE s.id IS NULL`,
+  ];
+  for (const sql of checks) {
+    const row = db.prepare(sql).get() as { n: number };
+    if (row.n !== 0) {
+      throw new Error("sqlite_migration_inconsistent");
+    }
+  }
+}
+
+function applyTenantMigration(db: DatabaseSync, fail: boolean): void {
+  assertTenantConsistency(db);
+  db.exec("PRAGMA foreign_keys = OFF");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (fail) {
+      throw new Error("sqlite_migration_interrupted");
+    }
+    db.exec(TENANT_REBUILD);
+    db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?)").run(
+      new Date().toISOString(),
+    );
+    db.exec("COMMIT");
+  } catch (error) {
+    if (db.isTransaction) {
+      db.exec("ROLLBACK");
+    }
+    throw error;
+  } finally {
+    db.exec("PRAGMA foreign_keys = ON");
   }
 }
 
@@ -94,6 +168,7 @@ function currentVersion(db: DatabaseSync): number {
 class SqliteDatabase implements SqliteOperationalDatabase {
   private faults: SqliteFaults = {};
   private chain: Promise<void> = Promise.resolve();
+  private unusable = false;
   private readonly db: DatabaseSync;
 
   constructor(db: DatabaseSync) {
@@ -104,35 +179,57 @@ class SqliteDatabase implements SqliteOperationalDatabase {
     this.faults = faults;
   }
 
+  connectionState(): SqliteConnectionState {
+    if (this.unusable) {
+      return "unusable";
+    }
+    if (!this.db.isOpen) {
+      return "closed";
+    }
+    return "open";
+  }
+
   close(): void {
+    if (!this.db.isOpen) {
+      return;
+    }
+    if (transactionFlag(this.db) === true) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        this.unusable = true;
+      }
+    }
     this.db.close();
   }
 
   transact<T>(work: (tx: UnitOfWork) => Promise<T> | T): Promise<T> {
+    if (this.unusable || !this.db.isOpen) {
+      return Promise.reject(new Error("sqlite_connection_unusable"));
+    }
     const run = this.chain.then(() => {
+      if (transactionFlag(this.db) === true) {
+        throw new Error("sqlite_transaction_active");
+      }
       this.db.exec("BEGIN IMMEDIATE");
+      if (transactionFlag(this.db) !== true) {
+        this.unusable = true;
+        throw new Error("sqlite_commit_unknown");
+      }
       const tx = new SqliteUnit(this.db, this.faults);
       const faults = this.faults;
       this.faults = {};
-      let finished = false;
-      const finish = (commit: boolean): void => {
-        if (finished) {
-          return;
-        }
-        finished = true;
-        this.db.exec(commit ? "COMMIT" : "ROLLBACK");
-      };
       return Promise.resolve()
         .then(() => work(tx))
         .then((result) => {
           if (faults.failBeforeCommit === true) {
             throw new Error("sqlite_commit_aborted");
           }
-          finish(true);
+          this.commit(faults);
           return result;
         })
         .catch((error: unknown) => {
-          finish(false);
+          this.recover(faults);
           throw error;
         });
     });
@@ -142,6 +239,65 @@ class SqliteDatabase implements SqliteOperationalDatabase {
     );
     return run;
   }
+
+  private commit(faults: SqliteFaults): void {
+    if (faults.failCommit === "before") {
+      throw new Error("sqlite_commit_failed");
+    }
+    try {
+      this.db.exec("COMMIT");
+    } catch (error) {
+      const active = transactionFlag(this.db);
+      if (active === true) {
+        this.rollback(faults);
+        throw error;
+      }
+      if (active === false) {
+        throw new Error("sqlite_commit_acknowledged", { cause: error });
+      }
+      this.unusable = true;
+      throw new Error("sqlite_commit_unknown", { cause: error });
+    }
+    if (faults.failCommit === "after") {
+      throw new Error("sqlite_commit_acknowledged");
+    }
+    if (transactionFlag(this.db) === true) {
+      this.unusable = true;
+      throw new Error("sqlite_commit_unknown");
+    }
+  }
+
+  private recover(faults: SqliteFaults): void {
+    if (!this.db.isOpen) {
+      this.unusable = true;
+      return;
+    }
+    if (transactionFlag(this.db) !== true) {
+      return;
+    }
+    this.rollback(faults);
+  }
+
+  private rollback(faults: SqliteFaults): void {
+    if (faults.failRollback === true) {
+      this.unusable = true;
+      throw new Error("sqlite_rollback_failed");
+    }
+    try {
+      this.db.exec("ROLLBACK");
+    } catch {
+      this.unusable = true;
+      throw new Error("sqlite_rollback_failed");
+    }
+    if (transactionFlag(this.db) === true) {
+      this.unusable = true;
+      throw new Error("sqlite_rollback_failed");
+    }
+  }
+}
+
+function transactionFlag(db: DatabaseSync): boolean | undefined {
+  return db.isTransaction;
 }
 
 class SqliteUnit implements UnitOfWork {
@@ -235,6 +391,9 @@ class SqliteUnit implements UnitOfWork {
     const link = next.entries.at(-1);
     if (link === undefined) {
       throw new Error("audit_chain_gap");
+    }
+    if (this.faults.failAfterAuditRow === true) {
+      throw new Error("audit_link_failed");
     }
     this.db
       .prepare(
@@ -625,10 +784,10 @@ class SqliteUnit implements UnitOfWork {
 
   private replaceObligations(record: PlanRecord): void {
     const insert = this.db.prepare(
-      `INSERT INTO plan_obligations (plan_id, position, code, mandatory) VALUES (?, ?, ?, ?)`,
+      `INSERT INTO plan_obligations (plan_id, tenant_id, position, code, mandatory) VALUES (?, ?, ?, ?, ?)`,
     );
     record.obligations.forEach((obligation, index) => {
-      insert.run(record.id, index, obligation.code, obligation.mandatory ? 1 : 0);
+      insert.run(record.id, record.tenantId, index, obligation.code, obligation.mandatory ? 1 : 0);
     });
   }
 
@@ -683,6 +842,160 @@ function evidenceOf(row: unknown): EvidenceRecord | null {
 function auditOf(row: unknown): AuditEvent {
   return row as AuditEvent;
 }
+
+const TENANT_REBUILD = `
+CREATE TABLE studies_v2 (
+  id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  code TEXT NOT NULL,
+  status TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  UNIQUE (tenant_id, code)
+);
+INSERT INTO studies_v2 SELECT id, tenant_id, code, status, version, created_by FROM studies;
+CREATE TABLE sites_v2 (
+  id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  study_id TEXT NOT NULL,
+  code TEXT NOT NULL,
+  status TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  UNIQUE (tenant_id, id, study_id),
+  UNIQUE (study_id, code),
+  FOREIGN KEY (tenant_id, study_id) REFERENCES studies_v2(tenant_id, id) ON DELETE RESTRICT
+);
+INSERT INTO sites_v2 SELECT id, tenant_id, study_id, code, status, version FROM sites;
+CREATE TABLE protocols_v2 (
+  id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  study_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  UNIQUE (tenant_id, id, study_id),
+  FOREIGN KEY (tenant_id, study_id) REFERENCES studies_v2(tenant_id, id) ON DELETE RESTRICT
+);
+INSERT INTO protocols_v2 SELECT id, tenant_id, study_id, label, version FROM protocols;
+CREATE TABLE amendments_v2 (
+  id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  study_id TEXT NOT NULL,
+  protocol_id TEXT NOT NULL,
+  code TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  UNIQUE (tenant_id, id, study_id),
+  UNIQUE (tenant_id, code),
+  FOREIGN KEY (tenant_id, study_id) REFERENCES studies_v2(tenant_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id, protocol_id, study_id) REFERENCES protocols_v2(tenant_id, id, study_id) ON DELETE RESTRICT
+);
+INSERT INTO amendments_v2 SELECT id, tenant_id, study_id, protocol_id, code, version FROM amendments;
+CREATE TABLE plans_v2 (
+  id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  amendment_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  approved_by TEXT,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  UNIQUE (amendment_id),
+  FOREIGN KEY (tenant_id, amendment_id) REFERENCES amendments_v2(tenant_id, id) ON DELETE RESTRICT
+);
+INSERT INTO plans_v2 SELECT id, tenant_id, amendment_id, status, version, approved_by FROM plans;
+CREATE TABLE plan_obligations_v2 (
+  plan_id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  code TEXT NOT NULL,
+  mandatory INTEGER NOT NULL,
+  PRIMARY KEY (plan_id, code),
+  FOREIGN KEY (tenant_id, plan_id) REFERENCES plans_v2(tenant_id, id) ON DELETE RESTRICT
+);
+INSERT INTO plan_obligations_v2 (plan_id, tenant_id, position, code, mandatory)
+  SELECT o.plan_id, p.tenant_id, o.position, o.code, o.mandatory
+  FROM plan_obligations o JOIN plans p ON p.id = o.plan_id;
+CREATE TABLE tasks_v2 (
+  id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  study_id TEXT NOT NULL,
+  site_id TEXT NOT NULL,
+  amendment_id TEXT NOT NULL,
+  obligation_code TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  UNIQUE (tenant_id, id, study_id),
+  UNIQUE (tenant_id, id, site_id),
+  UNIQUE (site_id, amendment_id, obligation_code),
+  FOREIGN KEY (tenant_id, study_id) REFERENCES studies_v2(tenant_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id, site_id, study_id) REFERENCES sites_v2(tenant_id, id, study_id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id, amendment_id, study_id) REFERENCES amendments_v2(tenant_id, id, study_id) ON DELETE RESTRICT
+);
+INSERT INTO tasks_v2 SELECT id, tenant_id, study_id, site_id, amendment_id, obligation_code, version FROM tasks;
+CREATE TABLE evidence_v2 (
+  id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  site_id TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  state TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  submitted_by TEXT,
+  reviewed_by TEXT,
+  rejection_reason TEXT,
+  PRIMARY KEY (id),
+  UNIQUE (task_id),
+  FOREIGN KEY (tenant_id, site_id) REFERENCES sites_v2(tenant_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id, task_id, site_id) REFERENCES tasks_v2(tenant_id, id, site_id) ON DELETE RESTRICT
+);
+INSERT INTO evidence_v2
+  SELECT id, tenant_id, site_id, task_id, state, version, submitted_by, reviewed_by, rejection_reason FROM evidence;
+CREATE TABLE activations_v2 (
+  id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  study_id TEXT NOT NULL,
+  site_id TEXT NOT NULL,
+  amendment_id TEXT NOT NULL,
+  decision TEXT NOT NULL,
+  readiness TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  reason_code TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (id),
+  FOREIGN KEY (tenant_id, study_id) REFERENCES studies_v2(tenant_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id, site_id, study_id) REFERENCES sites_v2(tenant_id, id, study_id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id, amendment_id, study_id) REFERENCES amendments_v2(tenant_id, id, study_id) ON DELETE RESTRICT
+);
+INSERT INTO activations_v2
+  SELECT id, tenant_id, study_id, site_id, amendment_id, decision, readiness, actor_id, reason_code, version, created_at
+  FROM activations;
+DROP TABLE evidence;
+DROP TABLE activations;
+DROP TABLE tasks;
+DROP TABLE plan_obligations;
+DROP TABLE plans;
+DROP TABLE amendments;
+DROP TABLE protocols;
+DROP TABLE sites;
+DROP TABLE studies;
+ALTER TABLE studies_v2 RENAME TO studies;
+ALTER TABLE sites_v2 RENAME TO sites;
+ALTER TABLE protocols_v2 RENAME TO protocols;
+ALTER TABLE amendments_v2 RENAME TO amendments;
+ALTER TABLE plans_v2 RENAME TO plans;
+ALTER TABLE plan_obligations_v2 RENAME TO plan_obligations;
+ALTER TABLE tasks_v2 RENAME TO tasks;
+ALTER TABLE evidence_v2 RENAME TO evidence;
+ALTER TABLE activations_v2 RENAME TO activations;
+`;
 
 function expectChange(result: ReturnType<StatementSync["run"]>): void {
   if (result.changes !== 1) {

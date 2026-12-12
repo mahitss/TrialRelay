@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M007.1 — SQLite integrity remediation
+
+- A failed SQLite `COMMIT` now rolls back only while the driver still reports an open transaction. A failed rollback disables the connection.
+- Schema version 2 rejects cross-tenant and cross-study links with composite foreign keys.
+
 ### M007 — SQLite transactional spike
 
 - Added a local SQLite `OperationalDatabase` using Node's bundled SQLite. Memory and JSON adapters stay.
