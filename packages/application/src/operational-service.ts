@@ -206,6 +206,9 @@ export class OperationalService {
         if (allowed.outcome !== "allowed") {
           return allowed;
         }
+        if (tx.listStudies(ctx.tenantId).some((item) => item.code === request.code)) {
+          return this.deny(tx, ctx, "study_create", "invalid_input");
+        }
         const study: StudyRecord = {
           id: tx.nextId("stdy"),
           tenantId: ctx.tenantId,
@@ -254,6 +257,11 @@ export class OperationalService {
         });
         if (allowed.outcome !== "allowed") {
           return allowed;
+        }
+        if (
+          tx.listSites(ctx.tenantId, request.studyId).some((item) => item.code === request.code)
+        ) {
+          return this.deny(tx, ctx, "site_register", "invalid_input");
         }
         const site: SiteRecord = {
           id: tx.nextId("site"),

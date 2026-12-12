@@ -21,6 +21,9 @@ export {
   verifyAuditChain,
 } from "./audit-integrity.ts";
 export type { AuditIntegrity, AuditLink } from "./audit-integrity.ts";
+export type { CommitDisposition } from "./commit-outcome.ts";
+export { assessMigrationSource } from "./migration-check.ts";
+export type { MigrationAssessment } from "./migration-check.ts";
 export { fingerprint } from "./fingerprint.ts";
 export { planMigrations } from "./migration-plan.ts";
 export type { MigrationPlan, OperationalMigration } from "./migration-plan.ts";

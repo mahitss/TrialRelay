@@ -14,7 +14,7 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --experimental-strip-types --test \"tests/unit/**/*.test.ts\" \"tests/integration/**/*.test.ts\"",
+    "test": "node --experimental-strip-types --test \"tests/unit/**/*.test.ts\" \"tests/integration/**/*.test.ts\" \"tests/conformance/**/*.test.ts\"",
     "secrets:check": "node scripts/check-secrets.mjs",
     "build": "tsc -p tsconfig.json",
     "command-center": "node --experimental-strip-types apps/command-center/src/main.ts"
