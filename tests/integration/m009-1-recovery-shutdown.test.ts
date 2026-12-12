@@ -260,8 +260,21 @@ test("failed staging, replacement, and cleanup leave a recoverable destination",
   const handle = new DatabaseSync(locked);
   const lockedResult = await restoreSqliteDatabase(backupPath, locked);
   handle.close();
-  assert.equal(failedCode(lockedResult), "replacement_failed");
-  assert.equal(inspectSqliteDatabase(locked).studies, 1);
+  if (process.platform === "win32") {
+    assert.equal(failedCode(lockedResult), "replacement_failed");
+    assert.equal(inspectSqliteDatabase(locked).studies, 1);
+  } else {
+    assert.equal(lockedResult.outcome, "restored");
+    assert.equal(validateSqliteDatabase(locked), null);
+  }
+  const replaceFile = path.join(directory(), "operational.sqlite");
+  copyFileSync(file, replaceFile);
+  const beforeReplace = readFileSync(replaceFile);
+  assert.equal(
+    failedCode(await restoreSqliteDatabase(backupPath, replaceFile, { failReplace: true })),
+    "replacement_failed",
+  );
+  assert.deepEqual(readFileSync(replaceFile), beforeReplace);
 
   const cleanupDir = directory();
   const cleanupFile = path.join(cleanupDir, "operational.sqlite");

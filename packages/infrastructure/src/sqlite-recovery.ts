@@ -64,6 +64,7 @@ export type SqliteBackupResult =
 
 export interface SqliteRestoreFaults {
   readonly failStaging?: boolean;
+  readonly failReplace?: boolean;
   readonly failPostInstall?: boolean;
   readonly failCleanup?: boolean;
 }
@@ -262,6 +263,14 @@ function installStaged(
   } catch {
     removeOwned(staging);
     return { outcome: "failed", code: "staging_failed" };
+  }
+  if (faults.failReplace === true) {
+    const markerGone = removeOwned(marker);
+    const stagingGone = removeOwned(staging);
+    if (!markerGone || !stagingGone) {
+      return { outcome: "failed", code: "recovery_required" };
+    }
+    return { outcome: "failed", code: "replacement_failed" };
   }
   if (!existsSync(destination)) {
     try {
