@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### M009.1 — Recovery and shutdown integrity
+
+- Restore and backup promotion now validate schema, foreign keys, and the audit chain on a staged file before replacing the previous one.
+- An uncertain install or a leftover sidecar refuses the next open instead of creating an empty database.
+- Graceful shutdown rejects new work and closes only after accepted work finishes. Emergency close still rolls back an open transaction.
+
 ### M009 — Self-hosted operational readiness
 
 - Specified server-verified OpenID Connect as the future human login and left the issuer unimplemented.

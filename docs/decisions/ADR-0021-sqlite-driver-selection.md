@@ -9,7 +9,7 @@
 
 ## Decision
 
-**NO-GO** for selecting a stable SQLite driver. Keep `node:sqlite` for local experiments, including `backup()`. Do not approve native build scripts. Do not add `better-sqlite3`, `sqlite3`, `sql.js`, or `@sqlite.org/sqlite-wasm` in this milestone.
+**NO-GO** for selecting a stable SQLite driver. Keep `node:sqlite` for local experiments, including `backup()`. Do not approve native build scripts. Do not add `better-sqlite3`, `sqlite3`, `sql.js`, or `@sqlite.org/sqlite-wasm` in this milestone. M009.1 did not change this decision.
 
 ## Consequences
 

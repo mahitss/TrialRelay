@@ -16,11 +16,18 @@ import {
   type UnitOfWork,
 } from "@trialrelay/application";
 
-import { backup, DatabaseSync, type StatementSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 
+import { sqliteRecoveryBlockers } from "./sqlite-recovery.ts";
 import { SQLITE_MIGRATION_V1, SQLITE_SCHEMA_VERSION } from "./sqlite-schema.ts";
 
-export type SqliteConnectionState = "open" | "unusable" | "closed";
+export type SqliteConnectionState = "open" | "closing" | "closed" | "unusable";
+
+export type SqliteShutdownResult =
+  | { readonly outcome: "closed" }
+  | { readonly outcome: "already_closed" }
+  | { readonly outcome: "drain_timeout" }
+  | { readonly outcome: "unusable" };
 
 export interface SqliteFaults {
   readonly failNextAuditAppend?: boolean;
@@ -38,6 +45,8 @@ export interface SqliteOpenOptions {
 export interface SqliteOperationalDatabase {
   transact<T>(work: (tx: UnitOfWork) => Promise<T> | T): Promise<T>;
   close(): void;
+  closeGracefully(timeoutMs?: number): Promise<SqliteShutdownResult>;
+  shutdownFinished(): Promise<SqliteShutdownResult>;
   setFaults(faults: SqliteFaults): void;
   connectionState(): SqliteConnectionState;
 }
@@ -46,6 +55,9 @@ export function openSqliteDatabase(
   filePath: string,
   options: SqliteOpenOptions = {},
 ): SqliteOperationalDatabase {
+  if (sqliteRecoveryBlockers(filePath).length > 0) {
+    throw new Error("sqlite_recovery_required");
+  }
   const db = new DatabaseSync(filePath);
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA foreign_keys = ON");
@@ -169,7 +181,9 @@ function currentVersion(db: DatabaseSync): number {
 class SqliteDatabase implements SqliteOperationalDatabase {
   private faults: SqliteFaults = {};
   private chain: Promise<void> = Promise.resolve();
-  private unusable = false;
+  private phase: SqliteConnectionState = "open";
+  private emergency = false;
+  private finished: Promise<SqliteShutdownResult> | null = null;
   private readonly db: DatabaseSync;
 
   constructor(db: DatabaseSync) {
@@ -181,40 +195,107 @@ class SqliteDatabase implements SqliteOperationalDatabase {
   }
 
   connectionState(): SqliteConnectionState {
-    if (this.unusable) {
-      return "unusable";
-    }
-    if (!this.db.isOpen) {
-      return "closed";
-    }
-    return "open";
+    return this.phase;
   }
 
+  /**
+   * Emergency close. Rolls back an open transaction and closes the handle.
+   * A suspended callback is not cancelled; its later database call fails and
+   * the transaction promise rejects. This is not graceful shutdown.
+   */
   close(): void {
-    if (!this.db.isOpen) {
+    if (this.phase === "closed") {
       return;
     }
-    if (transactionFlag(this.db) === true) {
+    this.emergency = true;
+    if (this.phase === "open") {
+      this.phase = "closing";
+    }
+    if (this.db.isOpen && transactionFlag(this.db) === true) {
       try {
         this.db.exec("ROLLBACK");
       } catch {
-        this.unusable = true;
+        this.phase = "unusable";
+        return;
       }
     }
-    this.db.close();
+    if (this.db.isOpen && transactionFlag(this.db) === true) {
+      this.phase = "unusable";
+      return;
+    }
+    if (this.db.isOpen) {
+      try {
+        this.db.close();
+      } catch {
+        this.phase = "unusable";
+        return;
+      }
+    }
+    this.phase = "closed";
+  }
+
+  closeGracefully(timeoutMs?: number): Promise<SqliteShutdownResult> {
+    if (this.phase === "closed") {
+      return Promise.resolve({ outcome: "already_closed" });
+    }
+    if (this.phase === "unusable") {
+      return Promise.resolve({ outcome: "unusable" });
+    }
+    if (this.finished === null) {
+      this.phase = "closing";
+      const drain = this.chain;
+      this.finished = drain.then(() => this.finishClose());
+    }
+    const finished = this.finished;
+    if (timeoutMs === undefined) {
+      return finished;
+    }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        resolve({ outcome: "drain_timeout" });
+      }, timeoutMs);
+      finished.then(
+        (result) => {
+          clearTimeout(timer);
+          resolve(result);
+        },
+        () => {
+          clearTimeout(timer);
+          resolve({ outcome: "unusable" });
+        },
+      );
+    });
+  }
+
+  shutdownFinished(): Promise<SqliteShutdownResult> {
+    if (this.finished === null) {
+      return Promise.resolve(
+        this.phase === "closed" ? { outcome: "already_closed" } : { outcome: "unusable" },
+      );
+    }
+    return this.finished;
   }
 
   transact<T>(work: (tx: UnitOfWork) => Promise<T> | T): Promise<T> {
-    if (this.unusable || !this.db.isOpen) {
-      return Promise.reject(new Error("sqlite_connection_unusable"));
+    if (this.phase !== "open") {
+      const code = this.phase === "closing" ? "sqlite_shutting_down" : "sqlite_connection_unusable";
+      return Promise.reject(new Error(code));
     }
     const run = this.chain.then(() => {
+      if (
+        this.emergency ||
+        !this.db.isOpen ||
+        this.phase === "closed" ||
+        this.phase === "unusable"
+      ) {
+        throw new Error("sqlite_connection_unusable");
+      }
       if (transactionFlag(this.db) === true) {
         throw new Error("sqlite_transaction_active");
       }
       this.db.exec("BEGIN IMMEDIATE");
       if (transactionFlag(this.db) !== true) {
-        this.unusable = true;
+        this.phase = "unusable";
         throw new Error("sqlite_commit_unknown");
       }
       const tx = new SqliteUnit(this.db, this.faults);
@@ -256,21 +337,40 @@ class SqliteDatabase implements SqliteOperationalDatabase {
       if (active === false) {
         throw new Error("sqlite_commit_acknowledged", { cause: error });
       }
-      this.unusable = true;
+      this.phase = "unusable";
       throw new Error("sqlite_commit_unknown", { cause: error });
     }
     if (faults.failCommit === "after") {
       throw new Error("sqlite_commit_acknowledged");
     }
     if (transactionFlag(this.db) === true) {
-      this.unusable = true;
+      this.phase = "unusable";
       throw new Error("sqlite_commit_unknown");
     }
   }
 
+  private finishClose(): SqliteShutdownResult {
+    if (this.phase === "unusable" || (this.db.isOpen && transactionFlag(this.db) === true)) {
+      this.phase = "unusable";
+      return { outcome: "unusable" };
+    }
+    if (!this.db.isOpen) {
+      this.phase = "closed";
+      return { outcome: "already_closed" };
+    }
+    try {
+      this.db.close();
+    } catch {
+      this.phase = "unusable";
+      return { outcome: "unusable" };
+    }
+    this.phase = "closed";
+    return { outcome: "closed" };
+  }
+
   private recover(faults: SqliteFaults): void {
     if (!this.db.isOpen) {
-      this.unusable = true;
+      this.phase = "unusable";
       return;
     }
     if (transactionFlag(this.db) !== true) {
@@ -281,17 +381,17 @@ class SqliteDatabase implements SqliteOperationalDatabase {
 
   private rollback(faults: SqliteFaults): void {
     if (faults.failRollback === true) {
-      this.unusable = true;
+      this.phase = "unusable";
       throw new Error("sqlite_rollback_failed");
     }
     try {
       this.db.exec("ROLLBACK");
     } catch {
-      this.unusable = true;
+      this.phase = "unusable";
       throw new Error("sqlite_rollback_failed");
     }
     if (transactionFlag(this.db) === true) {
-      this.unusable = true;
+      this.phase = "unusable";
       throw new Error("sqlite_rollback_failed");
     }
   }
@@ -1023,48 +1123,6 @@ export function sqliteIntegrityCheck(filePath: string): string {
     return row.integrity_check;
   } finally {
     db.close();
-  }
-}
-
-/**
- * Online copy through sqlite3_backup. A raw copy of the main file while WAL
- * is active is not this function.
- */
-export async function backupSqliteDatabase(
-  sourcePath: string,
-  destinationPath: string,
-): Promise<number> {
-  const db = new DatabaseSync(sourcePath);
-  try {
-    db.exec("PRAGMA busy_timeout = 5000");
-    return await backup(db, destinationPath);
-  } finally {
-    db.close();
-  }
-}
-
-/** Copies a backup only after `integrity_check` returns ok. */
-export async function restoreSqliteDatabase(
-  backupPath: string,
-  destinationPath: string,
-): Promise<void> {
-  let integrity: string;
-  try {
-    integrity = sqliteIntegrityCheck(backupPath);
-  } catch (error) {
-    throw new Error("sqlite_backup_corrupt", { cause: error });
-  }
-  if (integrity !== "ok") {
-    throw new Error("sqlite_backup_corrupt");
-  }
-  const db = new DatabaseSync(backupPath);
-  try {
-    await backup(db, destinationPath);
-  } finally {
-    db.close();
-  }
-  if (sqliteIntegrityCheck(destinationPath) !== "ok") {
-    throw new Error("sqlite_backup_corrupt");
   }
 }
 
