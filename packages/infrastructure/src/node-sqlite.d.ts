@@ -11,7 +11,14 @@ declare module "node:sqlite" {
   ): Promise<number>;
 
   export class DatabaseSync {
-    constructor(location: string);
+    constructor(
+      location: string | URL,
+      options?: {
+        readonly open?: boolean;
+        readonly readOnly?: boolean;
+        readonly enableForeignKeyConstraints?: boolean;
+      },
+    );
     exec(sql: string): void;
     prepare(sql: string): StatementSync;
     close(): void;

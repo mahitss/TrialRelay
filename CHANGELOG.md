@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M009.2 — Read-only validation
+
+- Database validation now opens with `immutable=1` and `readOnly: true`, so a missing path is not created.
+- A missing column, a wrong declared type, a missing file, and a permission failure return codes instead of a raw SQLite exception.
+
 ### M009.1 — Recovery and shutdown integrity
 
 - Restore and backup promotion now validate schema, foreign keys, and the audit chain on a staged file before replacing the previous one.

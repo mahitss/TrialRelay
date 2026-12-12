@@ -93,7 +93,7 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
-M009.1 is the local recovery and shutdown hardening on the experimental SQLite adapter. A restore must pass the application checks, and graceful shutdown does not close over accepted work. No production platform is selected. See [docs/milestones/M009-self-hosted-operational-readiness.md](docs/milestones/M009-self-hosted-operational-readiness.md).
+M009.2 opens SQLite validation read-only, so a check cannot create the file it inspects. See [docs/milestones/M009-2-readonly-validation.md](docs/milestones/M009-2-readonly-validation.md). M009.1 is the local recovery and shutdown hardening on the experimental SQLite adapter. A restore must pass the application checks, and graceful shutdown does not close over accepted work. No production platform is selected. See [docs/milestones/M009-self-hosted-operational-readiness.md](docs/milestones/M009-self-hosted-operational-readiness.md).
 
 M009 specifies a self-hosted authentication boundary and tests local SQLite backup and restart. It is merged as pull request #25. No issuer is configured, and the SQLite driver stays experimental. See [docs/milestones/M009-self-hosted-operational-readiness.md](docs/milestones/M009-self-hosted-operational-readiness.md).
 

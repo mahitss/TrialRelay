@@ -1,31 +1,25 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { verifyAuditChain, type AuditIntegrity } from "@trialrelay/application";
 import type { AuditEvent } from "@trialrelay/domain";
 
 import { backup, DatabaseSync } from "node:sqlite";
 
-import { SQLITE_SCHEMA_VERSION } from "./sqlite-schema.ts";
+import { SQLITE_ACCEPTED_COLUMNS, SQLITE_SCHEMA_VERSION } from "./sqlite-schema.ts";
 
-const REQUIRED_TABLES = [
-  "schema_migrations",
-  "sequences",
-  "studies",
-  "sites",
-  "protocols",
-  "amendments",
-  "plans",
-  "plan_obligations",
-  "tasks",
-  "evidence",
-  "activations",
-  "idempotency",
-  "audits",
-  "audit_links",
-  "audit_meta",
-] as const;
+const REQUIRED_TABLES = Object.keys(SQLITE_ACCEPTED_COLUMNS);
 
 const AUDIT_COLUMNS = `event_id AS eventId, tenant_id AS tenantId, site_id AS siteId, actor_id AS actorId,
   command_id AS commandId, operation, target_entity AS targetEntity,
@@ -33,11 +27,19 @@ const AUDIT_COLUMNS = `event_id AS eventId, tenant_id AS tenantId, site_id AS si
   outcome, reason_code AS reasonCode, timestamp`;
 
 export type SqliteFileCode =
+  | "missing_database"
+  | "permission_denied"
   | "invalid_backup"
+  | "malformed_schema"
   | "unsupported_schema"
   | "integrity_failed"
   | "foreign_key_violation"
   | "invalid_audit_chain";
+
+export interface SqliteValidationFaults {
+  /** Test seam. Throws `sqlite_validation_defect` after a read-only open. */
+  readonly unexpected?: boolean;
+}
 
 export type SqliteRestoreCode =
   | SqliteFileCode
@@ -95,47 +97,176 @@ export function sqliteRecoveryBlockers(filePath: string): readonly string[] {
   );
 }
 
-/** Read-only acceptance check. Does not migrate and does not modify the file. */
-export function validateSqliteDatabase(filePath: string): SqliteFileCode | null {
+/**
+ * Observes a database file. Opens with `readOnly: true`, so a missing path is
+ * not created. Does not migrate or repair. Another process can still replace
+ * the file between the existence check and the open; the result describes the
+ * file SQLite actually opened.
+ */
+export function validateSqliteDatabase(
+  filePath: string,
+  faults: SqliteValidationFaults = {},
+): SqliteFileCode | null {
+  const presence = classifyPath(filePath);
+  if (presence !== "file") {
+    return presence;
+  }
   let db: DatabaseSync;
   try {
-    db = new DatabaseSync(filePath);
-  } catch {
-    return "invalid_backup";
+    db = openImmutable(filePath);
+  } catch (error) {
+    return classifyOpenError(filePath, error);
   }
   try {
-    let integrity: string;
-    try {
-      const row = db.prepare("PRAGMA integrity_check").get() as { integrity_check: string };
-      integrity = row.integrity_check;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "";
-      if (message.includes("malformed") || message.includes("corrupt")) {
-        return "integrity_failed";
-      }
+    if (faults.unexpected === true) {
+      throw new Error("sqlite_validation_defect", { cause: new Error("injected") });
+    }
+    return inspectDatabase(db);
+  } finally {
+    db.close();
+  }
+}
+
+function classifyPath(filePath: string): "file" | SqliteFileCode {
+  try {
+    if (!statSync(filePath).isFile()) {
       return "invalid_backup";
     }
-    if (integrity !== "ok") {
-      return "integrity_failed";
+    return "file";
+  } catch (error) {
+    const code = nodeCode(error);
+    if (code === "ENOENT") {
+      return "missing_database";
     }
-    const tables = tableNames(db);
-    for (const table of REQUIRED_TABLES) {
-      if (!tables.has(table)) {
-        return "invalid_backup";
-      }
+    if (code === "EACCES" || code === "EPERM") {
+      return "permission_denied";
     }
+    throw validationDefect(error);
+  }
+}
+
+function openImmutable(filePath: string): DatabaseSync {
+  const url = pathToFileURL(filePath);
+  url.searchParams.set("immutable", "1");
+  return new DatabaseSync(url, {
+    readOnly: true,
+    enableForeignKeyConstraints: true,
+  });
+}
+
+function classifyOpenError(filePath: string, error: unknown): SqliteFileCode {
+  const access = readAccess(filePath);
+  if (access === "missing") {
+    return "missing_database";
+  }
+  if (access === "denied") {
+    return "permission_denied";
+  }
+  return classifiedSqlite(error) ?? "invalid_backup";
+}
+
+function readAccess(filePath: string): "ok" | "missing" | "denied" | "other" {
+  let handle: number;
+  try {
+    handle = openSync(filePath, "r");
+  } catch (error) {
+    const code = nodeCode(error);
+    if (code === "ENOENT") {
+      return "missing";
+    }
+    if (code === "EACCES" || code === "EPERM") {
+      return "denied";
+    }
+    return "other";
+  }
+  closeSync(handle);
+  return "ok";
+}
+
+function inspectDatabase(db: DatabaseSync): SqliteFileCode | null {
+  const integrity = integrityCode(db);
+  if (integrity !== null) {
+    return integrity;
+  }
+  const tables = tableNames(db);
+  for (const table of REQUIRED_TABLES) {
+    if (!tables.has(table)) {
+      return "invalid_backup";
+    }
+  }
+  const version = schemaVersion(db);
+  if (version !== SQLITE_SCHEMA_VERSION) {
+    return "unsupported_schema";
+  }
+  const shape = columnShape(db);
+  if (shape !== null) {
+    return shape;
+  }
+  if (foreignKeyViolations(db) > 0) {
+    return "foreign_key_violation";
+  }
+  return auditCode(db);
+}
+
+function integrityCode(db: DatabaseSync): SqliteFileCode | null {
+  let integrity: string;
+  try {
+    const row = db.prepare("PRAGMA integrity_check").get() as { integrity_check: string };
+    integrity = row.integrity_check;
+  } catch (error) {
+    return classifiedSqlite(error) ?? failDefect(error);
+  }
+  if (integrity !== "ok") {
+    return "integrity_failed";
+  }
+  return null;
+}
+
+function schemaVersion(db: DatabaseSync): number | null {
+  try {
     const versionRow = db
       .prepare("SELECT MAX(version) AS version FROM schema_migrations")
-      .get() as {
-      version: number | null;
-    };
-    if (versionRow.version !== SQLITE_SCHEMA_VERSION) {
-      return "unsupported_schema";
+      .get() as { version: number | null };
+    return versionRow.version;
+  } catch (error) {
+    return failDefect(error);
+  }
+}
+
+function columnShape(db: DatabaseSync): SqliteFileCode | null {
+  for (const [table, columns] of Object.entries(SQLITE_ACCEPTED_COLUMNS)) {
+    let rows: unknown[];
+    try {
+      rows = db.prepare(`PRAGMA table_info(${table})`).all();
+    } catch (error) {
+      return classifiedSqlite(error) ?? failDefect(error);
     }
-    db.exec("PRAGMA foreign_keys = ON");
-    if (db.prepare("PRAGMA foreign_key_check").all().length > 0) {
-      return "foreign_key_violation";
+    const found = new Map<string, string>();
+    for (const row of rows) {
+      if (!isColumnInfo(row)) {
+        throw validationDefect(new Error("sqlite_validation_defect"));
+      }
+      found.set(row.name, row.type.toUpperCase());
     }
+    for (const column of columns) {
+      if (found.get(column.name) !== column.type) {
+        return "malformed_schema";
+      }
+    }
+  }
+  return null;
+}
+
+function foreignKeyViolations(db: DatabaseSync): number {
+  try {
+    return db.prepare("PRAGMA foreign_key_check").all().length;
+  } catch (error) {
+    return failDefect(error);
+  }
+}
+
+function auditCode(db: DatabaseSync): SqliteFileCode | null {
+  try {
     const meta = db.prepare("SELECT algorithm, genesis FROM audit_meta WHERE id = 1").get() as
       { algorithm: string; genesis: string } | undefined;
     if (meta === undefined || meta.algorithm !== "sha256") {
@@ -161,9 +292,66 @@ export function validateSqliteDatabase(filePath: string): SqliteFileCode | null 
       return "invalid_audit_chain";
     }
     return null;
-  } finally {
-    db.close();
+  } catch (error) {
+    return classifiedSqlite(error) ?? failDefect(error);
   }
+}
+
+function classifiedSqlite(error: unknown): SqliteFileCode | null {
+  const message = error instanceof Error ? error.message : "";
+  if (
+    message.includes("malformed") ||
+    message.includes("corrupt") ||
+    message.includes("disk image")
+  ) {
+    return "integrity_failed";
+  }
+  if (message.includes("no such column") || message.includes("no such table")) {
+    return "malformed_schema";
+  }
+  if (message.includes("not a database") || message.includes("file is not a database")) {
+    return "invalid_backup";
+  }
+  if (nodeCode(error) === "EACCES" || nodeCode(error) === "EPERM") {
+    return "permission_denied";
+  }
+  return null;
+}
+
+function failDefect(error: unknown): never {
+  throw validationDefect(error);
+}
+
+function validationDefect(error: unknown): Error {
+  if (error instanceof Error && error.message === "sqlite_validation_defect") {
+    return error;
+  }
+  return new Error("sqlite_validation_defect", {
+    cause: error instanceof Error ? error : new Error("sqlite_validation_defect"),
+  });
+}
+
+function isColumnInfo(row: unknown): row is { name: string; type: string } {
+  return (
+    typeof row === "object" &&
+    row !== null &&
+    "name" in row &&
+    "type" in row &&
+    typeof row.name === "string" &&
+    typeof row.type === "string"
+  );
+}
+
+function nodeCode(error: unknown): string | undefined {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string"
+  ) {
+    return error.code;
+  }
+  return undefined;
 }
 
 export async function backupSqliteDatabase(
