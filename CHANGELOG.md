@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### M009 — Self-hosted operational readiness
+
+- Specified server-verified OpenID Connect as the future human login and left the issuer unimplemented.
+- Recorded a NO-GO for choosing a stable SQLite driver. The experimental `node:sqlite` backup API now copies a consistent file and refuses a corrupt restore.
+- Corrected Forge identity sources and replaced the retired pricing URL with the November 2026 allowances.
+
 ### M008 — Runtime feasibility
 
 - Compared Forge, a Node server, a self-hosted process, and the local demo. No production platform is selected.

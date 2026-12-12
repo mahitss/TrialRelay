@@ -1,4 +1,15 @@
 declare module "node:sqlite" {
+  export function backup(
+    sourceDb: DatabaseSync,
+    path: string,
+    options?: {
+      readonly source?: string;
+      readonly target?: string;
+      readonly rate?: number;
+      readonly progress?: (status: { remainingPages: number; totalPages: number }) => void;
+    },
+  ): Promise<number>;
+
   export class DatabaseSync {
     constructor(location: string);
     exec(sql: string): void;

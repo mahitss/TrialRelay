@@ -2,6 +2,7 @@ import type { AuditEvent } from "@trialrelay/domain";
 import {
   emptyAuditIntegrity,
   extendAuditChain,
+  verifyAuditChain,
   type ActivationRecord,
   type AmendmentRecord,
   type AuditIntegrity,
@@ -15,7 +16,7 @@ import {
   type UnitOfWork,
 } from "@trialrelay/application";
 
-import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { backup, DatabaseSync, type StatementSync } from "node:sqlite";
 
 import { SQLITE_MIGRATION_V1, SQLITE_SCHEMA_VERSION } from "./sqlite-schema.ts";
 
@@ -1023,4 +1024,118 @@ export function sqliteIntegrityCheck(filePath: string): string {
   } finally {
     db.close();
   }
+}
+
+/**
+ * Online copy through sqlite3_backup. A raw copy of the main file while WAL
+ * is active is not this function.
+ */
+export async function backupSqliteDatabase(
+  sourcePath: string,
+  destinationPath: string,
+): Promise<number> {
+  const db = new DatabaseSync(sourcePath);
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    return await backup(db, destinationPath);
+  } finally {
+    db.close();
+  }
+}
+
+/** Copies a backup only after `integrity_check` returns ok. */
+export async function restoreSqliteDatabase(
+  backupPath: string,
+  destinationPath: string,
+): Promise<void> {
+  let integrity: string;
+  try {
+    integrity = sqliteIntegrityCheck(backupPath);
+  } catch (error) {
+    throw new Error("sqlite_backup_corrupt", { cause: error });
+  }
+  if (integrity !== "ok") {
+    throw new Error("sqlite_backup_corrupt");
+  }
+  const db = new DatabaseSync(backupPath);
+  try {
+    await backup(db, destinationPath);
+  } finally {
+    db.close();
+  }
+  if (sqliteIntegrityCheck(destinationPath) !== "ok") {
+    throw new Error("sqlite_backup_corrupt");
+  }
+}
+
+export interface SqliteSnapshot {
+  readonly schemaVersion: number;
+  readonly studies: number;
+  readonly idempotency: number;
+  readonly audits: number;
+  readonly integrity: string;
+  readonly auditChainOk: boolean;
+  readonly foreignKeyViolations: number;
+}
+
+export function inspectSqliteDatabase(filePath: string): SqliteSnapshot {
+  const integrity = sqliteIntegrityCheck(filePath);
+  const db = new DatabaseSync(filePath);
+  try {
+    db.exec("PRAGMA foreign_keys = ON");
+    const versionRow = db
+      .prepare("SELECT MAX(version) AS version FROM schema_migrations")
+      .get() as {
+      version: number | null;
+    };
+    const events = db
+      .prepare(`SELECT ${AUDIT_COLUMNS} FROM audits ORDER BY position`)
+      .all()
+      .map((row) => auditOf(row));
+    const meta = db.prepare("SELECT algorithm, genesis FROM audit_meta WHERE id = 1").get() as
+      { algorithm: "sha256"; genesis: string } | undefined;
+    const entries =
+      meta === undefined
+        ? []
+        : db
+            .prepare(
+              `SELECT event_id AS eventId, previous_hash AS previousHash, hash
+               FROM audit_links ORDER BY position`,
+            )
+            .all()
+            .map((row) => row as AuditIntegrity["entries"][number]);
+    const chain =
+      meta === undefined
+        ? { code: "audit_chain_gap" }
+        : verifyAuditChain(events, {
+            algorithm: meta.algorithm,
+            genesis: meta.genesis,
+            entries,
+          });
+    return {
+      schemaVersion: versionRow.version ?? 0,
+      studies: counted(db.prepare("SELECT COUNT(*) AS n FROM studies").get()),
+      idempotency: counted(db.prepare("SELECT COUNT(*) AS n FROM idempotency").get()),
+      audits: events.length,
+      integrity,
+      auditChainOk: chain === null,
+      foreignKeyViolations: db.prepare("PRAGMA foreign_key_check").all().length,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+function counted(row: unknown): number {
+  if (typeof row !== "object" || row === null || !("n" in row)) {
+    throw new Error("sqlite_backup_corrupt");
+  }
+  const value = row.n;
+  if (typeof value === "number") {
+    return value;
+  }
+  if (typeof value === "bigint") {
+    return Number(value);
+  }
+  throw new Error("sqlite_backup_corrupt");
 }

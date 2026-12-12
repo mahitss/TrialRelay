@@ -27,7 +27,7 @@ The domain does not authenticate. `decideActivation` trusts the actor kind it is
 
 ## Future Forge provider
 
-A Forge resolver `context` includes `accountId`, `accountType`, `cloudId`, installation, and environment. The resolver reference, updated 2024-11-08, says not every context value is guaranteed secure for authorization. See [Forge resolver](https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/) and [app context security](https://developer.atlassian.com/platform/forge/app-context-security/).
+A Forge resolver `context` includes `accountId`, `accountType`, `cloudId`, installation, and environment. The resolver reference, updated 2024-11-08, says not every context value is guaranteed secure for authorization. App context security, updated 2025-11-20, says resolver context parameters are secure and that browser `getContext` is not. Those pages disagree, so the fields this design will accept are listed in [identity propagation](identity-propagation.md). See [Forge resolver](https://developer.atlassian.com/platform/forge/runtime-reference/forge-resolver/) and [app context security](https://developer.atlassian.com/platform/forge/app-context-security/).
 
 The future provider must:
 
