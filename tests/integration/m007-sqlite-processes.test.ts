@@ -369,7 +369,7 @@ test("a second connection observes the busy timeout and a rolled-back migration 
   demonstrateMigrationRollback(file);
   const planted = new DatabaseSync(file);
   planted
-    .prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?)")
+    .prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (3, ?)")
     .run("2026-01-01T00:00:00Z");
   planted.close();
   assert.throws(() => openSqliteDatabase(file), /sqlite_migration_unsupported/);

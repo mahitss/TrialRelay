@@ -1,4 +1,4 @@
-export const SQLITE_SCHEMA_VERSION = 1;
+export const SQLITE_SCHEMA_VERSION = 2;
 
 export const SQLITE_MIGRATION_V1 = `
 CREATE TABLE sequences (

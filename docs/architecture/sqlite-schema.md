@@ -1,6 +1,6 @@
 # SQLite schema
 
-Schema version 1. `schema_migrations` records applied versions. Forward-only: a higher version than this build throws `sqlite_migration_unsupported`. A gap throws `sqlite_migration_gap`. DDL for version 1 runs inside a transaction. SQLite rolls back that DDL if the transaction does not commit.
+Schema version 2. Version 1 creates the tables. Version 2 rebuilds tenant-owned tables so a child row's `tenant_id` and parent id must match the parent row. Parents declare `UNIQUE (tenant_id, id)`. Tasks and amendments also declare `UNIQUE (tenant_id, id, study_id)` so a task cannot point at a site or amendment from another study. Evidence requires the task's site. `ON DELETE RESTRICT` stays. Inconsistent version-1 rows fail the migration with `sqlite_migration_inconsistent` and the version stays 1. An interruption before commit rolls the rebuild back. A schema version above 2 throws `sqlite_migration_unsupported`. Opening a version-2 file does not migrate again.
 
 Every tenant-owned table has `tenant_id`. Foreign keys use `ON DELETE RESTRICT`. `PRAGMA foreign_keys` is on for each connection.
 

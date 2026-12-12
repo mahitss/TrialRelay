@@ -15,7 +15,7 @@ Node.js 24.11.0 ships SQLite 3.50.4 as `node:sqlite`. The runtime prints `Experi
 
 ## Decision
 
-The infrastructure package opens `node:sqlite` behind `OperationalDatabase`. Memory and JSON adapters stay. The domain and application packages do not import the driver. SQLite is a local transactional adapter for experiments. It is not the Forge store and not a production selection.
+The infrastructure package opens `node:sqlite` behind `OperationalDatabase`. Memory and JSON adapters stay. The domain and application packages do not import the driver. SQLite is a local transactional adapter for experiments. It is not the Forge store and not a production selection. M007.1 records commit and rollback outcomes explicitly and moves tenant matching into composite foreign keys. See ADR-0018.
 
 ## Consequences
 

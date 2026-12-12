@@ -4,6 +4,8 @@ declare module "node:sqlite" {
     exec(sql: string): void;
     prepare(sql: string): StatementSync;
     close(): void;
+    readonly isOpen: boolean;
+    readonly isTransaction: boolean | undefined;
   }
 
   export class StatementSync {
