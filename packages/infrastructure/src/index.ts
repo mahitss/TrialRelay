@@ -19,3 +19,10 @@ export {
   TransactionalDatabase,
 } from "./transactional-database.ts";
 export type { OperationalMigration, StorageFaults } from "./transactional-database.ts";
+export {
+  demonstrateMigrationRollback,
+  openSqliteDatabase,
+  sqliteIntegrityCheck,
+  sqliteVersion,
+} from "./sqlite-database.ts";
+export type { SqliteFaults, SqliteOperationalDatabase } from "./sqlite-database.ts";

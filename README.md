@@ -93,6 +93,8 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
+M007 adds a local SQLite adapter for transaction experiments. Node marks `node:sqlite` experimental, and the JSON demo store remains. See [docs/milestones/M007-sqlite-transactional-spike.md](docs/milestones/M007-sqlite-transactional-spike.md).
+
 M006 compares persistence options and does not select one. Forge SQL and Forge KVS remain unverified on a development site. See [docs/milestones/M006-platform-readiness.md](docs/milestones/M006-platform-readiness.md) and [docs/architecture/storage-option-matrix.md](docs/architecture/storage-option-matrix.md).
 
 M004 adds a local synthetic command center. It is not Forge authentication. See [docs/milestones/M004-operational-command-center.md](docs/milestones/M004-operational-command-center.md).

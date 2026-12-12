@@ -28,6 +28,7 @@ test("domain stays free of UI, storage, and Forge imports", () => {
   assert.equal(domain.includes("node:fs"), false);
   assert.equal(domain.includes("@trialrelay/infrastructure"), false);
   assert.equal(domain.includes("command-center"), false);
+  assert.equal(domain.includes("node:sqlite"), false);
 });
 
 test("application and infrastructure do not import the demo session", () => {
@@ -37,6 +38,7 @@ test("application and infrastructure do not import the demo session", () => {
   assert.equal(application.includes("demo-context"), false);
   assert.equal(infrastructure.includes("demo-session"), false);
   assert.equal(infrastructure.includes("apps/command-center"), false);
+  assert.equal(application.includes("node:sqlite"), false);
 });
 
 test("the browser bundle does not import Node or the persistence adapter", () => {
