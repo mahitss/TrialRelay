@@ -13,13 +13,17 @@ import {
   type TrustedExecutionContext,
 } from "@trialrelay/application";
 import { permissionsForRole } from "@trialrelay/domain";
-import { openJsonDatabase, openMemoryDatabase } from "@trialrelay/infrastructure";
+import {
+  openJsonDatabase,
+  openMemoryDatabase,
+  openSqliteDatabase,
+} from "@trialrelay/infrastructure";
 
 /**
  * Behaviors the local adapters demonstrate.
  * These results do not make a future Forge or hosted adapter conformant.
  */
-export const localAdapterNames = ["memory", "json"] as const;
+export const localAdapterNames = ["memory", "json", "sqlite"] as const;
 
 /**
  * Required of a production adapter and not executed against one in M006.
@@ -121,6 +125,10 @@ runContract("json", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "trialrelay-contract-"));
   return openJsonDatabase(path.join(directory, "synthetic-demo.json"));
 });
+runContract("sqlite", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "trialrelay-sqlite-"));
+  return openSqliteDatabase(path.join(directory, "operational.sqlite"));
+});
 
 test("a corrupt JSON file is rejected and an empty state is not a migration source", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "trialrelay-contract-bad-"));
@@ -136,5 +144,5 @@ test("a corrupt JSON file is rejected and an empty state is not a migration sour
 
 test("production persistence requirements are still unverified", () => {
   assert.equal(unverifiedProductionRequirements.length, 4);
-  assert.equal(localAdapterNames.length, 2);
+  assert.equal(localAdapterNames.length, 3);
 });

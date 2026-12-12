@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M007 — SQLite transactional spike
+
+- Added a local SQLite `OperationalDatabase` using Node's bundled SQLite. Memory and JSON adapters stay.
+- Cross-process tests cover same-version review, activation, site codes, and idempotency. The driver API is experimental, so SQLite is not a production selection.
+
 ### M006 — Platform readiness
 
 - Documented persistence requirements and compared Forge KVS, Forge SQL, an external database, and the JSON adapter. No engine is selected.
