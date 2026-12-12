@@ -1,6 +1,6 @@
 # M010.1 — Concurrency and lock ownership
 
-Status: Local qualification. Not merged. Not production. `node:sqlite` stays experimental. Stable-driver selection stays NO-GO.
+Status: Merged. Pull request #29. Merge commit `031803f664a8e4e6a61dd5e44b94d3244a5b6de6` on 2026-12-12. CI runs [49024016798](https://github.com/mahitss/TrialRelay/actions/runs/49024016798) and [49024037819](https://github.com/mahitss/TrialRelay/actions/runs/49024037819) passed. Not production. `node:sqlite` stays experimental. Stable-driver selection stays NO-GO.
 
 ## Baseline
 

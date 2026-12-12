@@ -37,6 +37,7 @@ export {
 export type {
   SqliteBackupResult,
   SqliteExitAfter,
+  SqliteFileCode,
   SqliteRestoreFaults,
   SqliteRestoreResult,
 } from "./sqlite-recovery.ts";

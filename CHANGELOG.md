@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M010.2 — Semantic integrity and reader snapshots
+
+- Snapshot validation records which stored values and links it rejects, and which version fields it does not check.
+- A reader transaction in WAL mode keeps the snapshot it started with after another connection commits. A lock replaced after the token check is not unlinked.
+
 ### M010.1 — Lock ownership and contention
 
 - An operation lock is deleted only when its random token is still the one this call wrote.

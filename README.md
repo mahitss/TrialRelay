@@ -93,7 +93,9 @@ Integration and acceptance suites start when there is a registered app and a wor
 
 ## Current implementation status
 
-M010.1 deletes an operation lock only when its random token still matches, and tests two backup processes plus eight writers. See [docs/milestones/M010-1-concurrency-recovery-qualification.md](docs/milestones/M010-1-concurrency-recovery-qualification.md).
+M010.2 checks stored study, site, evidence, and activation values on a snapshot, and records the WAL reader snapshot that stays stable across another connection's commit. See [docs/milestones/M010-2-semantic-integrity-snapshot-assurance.md](docs/milestones/M010-2-semantic-integrity-snapshot-assurance.md).
+
+M010.1 deletes an operation lock only when its random token still matches, and tests two backup processes plus eight writers. It is merged as pull request #29. See [docs/milestones/M010-1-concurrency-recovery-qualification.md](docs/milestones/M010-1-concurrency-recovery-qualification.md).
 
 M010 separates a live WAL database from a finished backup and fails closed when a backup or restore process exits mid-step. It is merged as pull request #28. See [docs/milestones/M010-snapshot-recovery-assurance.md](docs/milestones/M010-snapshot-recovery-assurance.md).
 
