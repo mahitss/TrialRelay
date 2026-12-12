@@ -67,8 +67,8 @@ test("an online backup restores study, idempotency, audit, and schema", async ()
   database.close();
 
   const backupPath = path.join(dir, "backup.sqlite");
-  const pages = await backupSqliteDatabase(file, backupPath);
-  assert.ok(pages > 0);
+  const saved = await backupSqliteDatabase(file, backupPath);
+  assert.equal(saved.outcome, "promoted");
 
   const again = openSqliteDatabase(file);
   const second = await new OperationalService(again).createStudy(actor(), {
@@ -79,7 +79,8 @@ test("an online backup restores study, idempotency, audit, and schema", async ()
   again.close();
 
   const restored = path.join(dir, "restored.sqlite");
-  await restoreSqliteDatabase(backupPath, restored);
+  const restoredResult = await restoreSqliteDatabase(backupPath, restored);
+  assert.equal(restoredResult.outcome, "restored");
   const snapshot = inspectSqliteDatabase(restored);
   assert.equal(snapshot.integrity, "ok");
   assert.equal(snapshot.schemaVersion, 2);
@@ -123,9 +124,8 @@ test("a corrupt or interrupted backup is refused", async () => {
   database.close();
   const broken = path.join(dir, "broken.sqlite");
   writeFileSync(broken, "not a database");
-  await assert.rejects(restoreSqliteDatabase(broken, path.join(dir, "out.sqlite")), {
-    message: "sqlite_backup_corrupt",
-  });
+  const refused = await restoreSqliteDatabase(broken, path.join(dir, "out.sqlite"));
+  assert.deepEqual(refused, { outcome: "failed", code: "invalid_backup" });
 
   const source = new DatabaseSync(file);
   const partial = path.join(dir, "partial.sqlite");
@@ -140,9 +140,8 @@ test("a corrupt or interrupted backup is refused", async () => {
   );
   source.close();
   writeFileSync(partial, Buffer.from("partial"));
-  await assert.rejects(restoreSqliteDatabase(partial, path.join(dir, "partial-out.sqlite")), {
-    message: "sqlite_backup_corrupt",
-  });
+  const partialRestore = await restoreSqliteDatabase(partial, path.join(dir, "partial-out.sqlite"));
+  assert.deepEqual(partialRestore, { outcome: "failed", code: "invalid_backup" });
 });
 
 test("closing during an open transaction leaves the study uncommitted", async () => {

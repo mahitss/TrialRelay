@@ -12,4 +12,4 @@ Checked 2026-12-12 on Node.js 24.11.0, Windows. No package was installed for thi
 
 ## Selection
 
-**NO-GO** for choosing a stable driver. The experimental `node:sqlite` adapter stays the local spike. A later milestone can admit a native package only after the exact version, license, and install script are reviewed and pnpm's ignored-build protection is left intact until that review.
+**NO-GO** for choosing a stable driver. M009.1 added restore validation, staged replacement, and graceful shutdown on this same adapter. That does not make the Node API stable. The experimental `node:sqlite` adapter stays the local spike. A later milestone can admit a native package only after the exact version, license, and install script are reviewed and pnpm's ignored-build protection is left intact until that review.

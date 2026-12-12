@@ -1,24 +1,87 @@
 # Database backup and recovery
 
-Checked 2026-12-12 with Node.js 24.11.0 and `node:sqlite` `backup()`, which calls `sqlite3_backup_init`, `sqlite3_backup_step`, and `sqlite3_backup_finish`. The API is experimental. This is an operator procedure for the local spike, not a managed backup service.
+Checked on Node.js 24.11.0 with experimental `node:sqlite`. `backup()` calls `sqlite3_backup_init`, `sqlite3_backup_step`, and `sqlite3_backup_finish`. This is a local operator procedure. It is not a managed backup service, and it states no recovery-point objective. Old backups are not deleted automatically.
 
-## Procedure
+A file is not restorable merely because SQLite can open it. `validateSqliteDatabase` accepts a file only when all of the following hold:
 
-1. Call `backupSqliteDatabase(source, destination)`. It sets `busy_timeout` and copies through the backup API. The source may stay open for other work on that connection. Writes from other connections restart the copy, per the Node sqlite documentation.
-2. Run `inspectSqliteDatabase` on the destination. Accept it only when `integrity` is `ok`, the schema version is 2, `foreignKeyViolations` is 0, and `auditChainOk` is true.
-3. Restore with `restoreSqliteDatabase`. A file that is not a database, including a truncated file, fails as `sqlite_backup_corrupt` and is not copied onto the destination.
-4. Keep backup files outside the process working directory, readable only by the operator account. Retention is an operator choice. This repo does not delete old backups.
-5. POSIX permission bits were not tested. This machine is Windows. File ACLs are **UNVERIFIED**.
+1. `PRAGMA integrity_check` returns exactly `ok`. A malformed image is `integrity_failed`. A file that is not a database is `invalid_backup`.
+2. `schema_migrations` has maximum version 2, the version this adapter writes. Version 1 and version 3 are `unsupported_schema`. Validation does not migrate.
+3. The operational tables and `audit_meta` are present. A missing table is `invalid_backup`.
+4. `PRAGMA foreign_key_check` returns no rows.
+5. `audit_meta` uses `sha256` and the genesis this repository writes.
+6. Audit events and links are complete, ordered, and pass `verifyAuditChain`.
 
-## What was tested
+A consistent rewrite of an event and its hash still verifies. That is a limit of the trust model. The chain is not tamper-proof. A privileged file owner can recompute it.
 
-| Case                                                      | Result                                                                                                                                                                                                       |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Backup after a committed study                            | Restore has that study, one idempotency row, one audit event, schema version 2, `integrity_check` ok, audit chain ok, and no foreign-key violations. A later study on the primary is absent from the backup. |
-| Commit left in the WAL, then a copy of only the main file | The copy has no `marker` table. `backup()` of the same open connection has the inserted row.                                                                                                                 |
-| File contents `not a database`                            | Restore throws `sqlite_backup_corrupt`.                                                                                                                                                                      |
-| Backup progress callback throws                           | The promise rejects. A file that was then overwritten with the bytes `partial` is also refused.                                                                                                              |
-| `close()` while a transaction is waiting                  | The study inserted in that transaction is absent after reopen.                                                                                                                                               |
-| Process exits after `INSERT` and before `COMMIT`          | The study is absent. `integrity_check` is ok and the schema version stays 2.                                                                                                                                 |
+## Backup promotion
 
-A privileged file owner can still replace the database and recompute the audit hashes. The chain detects an edit that forgets to rebuild those hashes. It is not immutable storage.
+`backupSqliteDatabase` opens its own connection to the source and closes that connection on both success and failure. The caller's connection can stay open. The copy is written to a unique `*.tr-staging-*` file, validated, and only then renamed into place. On Windows, rename does not replace an existing file, so the previous backup is first renamed to `*.tr-holding`. If promotion fails before that rename, the previous backup stays where it is. If the previous file has already been moved and the new file cannot be installed, the result is `recovery_required` and the holding file is left in place.
+
+A progress-callback failure deletes the staging file this call created and does not replace the previous backup. A raw copy of the main file while the WAL still holds a commit is not a backup.
+
+## Restore
+
+`restoreSqliteDatabase` validates the source, copies it into a unique staging file, validates that copy, and only then installs it. The destination is not modified when validation or staging fails. Installation writes `*.tr-installing`, moves the current destination to `*.tr-holding` when it exists, and renames the staging file into place. The installed file is validated again. A failed post-install check moves the new file to `*.tr-rejected-*` and moves the holding file back when that rename works. Those parked files are not deleted.
+
+`openSqliteDatabase` throws `sqlite_recovery_required` when a holding file, install marker, staging file, or rejected file for that path is present. It does not create a replacement database over an interrupted install.
+
+Results are `restored` or `failed` with one of: `invalid_backup`, `unsupported_schema`, `integrity_failed`, `foreign_key_violation`, `invalid_audit_chain`, `staging_failed`, `replacement_failed`, `post_install_failed`, `recovery_required`, `cleanup_failed`. `restored` is returned only after the installed file passes validation and the marker and holding file from that attempt are removed. Cleanup failure leaves both the new destination and the previous holding file.
+
+No HTTP restore route exists.
+
+## Operator procedure
+
+Do not delete a file whose role is unclear.
+
+| What you see                                                                            | What to do                                                                                                                                                                                            |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `validateSqliteDatabase` returns null                                                   | The file meets the local acceptance check.                                                                                                                                                            |
+| `invalid_backup`, `integrity_failed`, `foreign_key_violation`, or `invalid_audit_chain` | Do not install it. The current destination was not replaced.                                                                                                                                          |
+| `unsupported_schema`                                                                    | Do not install it. Restore will not migrate it.                                                                                                                                                       |
+| `staging_failed` or `replacement_failed`                                                | The destination is still the previous file. A later restore of a valid backup can proceed when no sidecar remains.                                                                                    |
+| `*.tr-holding`, `*.tr-installing`, or `*.tr-staging-*`                                  | Stop. The copy in `*.tr-holding` is the previous destination when this procedure moved it. Open is refused until a person identifies which file is current and moves the others out of the directory. |
+| `*.tr-rejected-*`                                                                       | A parked install that failed validation. Keep it until it has been identified. Open is refused while it remains beside the destination.                                                               |
+| `cleanup_failed`                                                                        | The destination passed validation and the previous file is still `*.tr-holding`. Open is refused so the extra file is not ignored.                                                                    |
+| `recovery_required`                                                                     | Do not retry restore until the sidecar files are identified. A retry will not delete them.                                                                                                            |
+
+Power loss during rename was not tested. Durability of a successful rename across power loss is **UNVERIFIED**. POSIX permission bits and Windows ACLs were not changed by this procedure. ACLs remain **UNVERIFIED**.
+
+## What was tested on Windows
+
+| Case                                                            | Result                                                                                                                                        |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Valid backup                                                    | Restore keeps one study, one idempotency row, one audit event, schema version 2, integrity ok, audit chain ok, and no foreign-key violations. |
+| Schema version 3                                                | `unsupported_schema`. The planted version stays 3. The destination bytes are unchanged.                                                       |
+| Empty SQLite file                                               | `invalid_backup`.                                                                                                                             |
+| Truncated image                                                 | `integrity_failed`.                                                                                                                           |
+| Deleted audit links, missing audit metadata, or algorithm `md5` | `invalid_audit_chain`.                                                                                                                        |
+| Audit outcome changed and the hash left stale                   | `invalid_audit_chain`.                                                                                                                        |
+| Audit outcome and hash both rewritten                           | Restore succeeds and the chain verifies. This is the tamper limit above.                                                                      |
+| Site row whose study does not exist                             | `foreign_key_violation`. Destination bytes unchanged.                                                                                         |
+| `failStaging`                                                   | `staging_failed`. A later restore to a clean path succeeds.                                                                                   |
+| Stale `*.tr-staging-*`                                          | `recovery_required`. The stale file is not deleted. A second restore returns the same code.                                                   |
+| Destination opened with `DatabaseSync` on Windows               | `replacement_failed`. The original study remains. Linux can rename that open file, and the installed copy still validates.                    |
+| Injected replacement failure                                    | `replacement_failed` on both systems. The destination bytes are unchanged and the sidecar is removed.                                         |
+| `failCleanup`                                                   | `cleanup_failed`. The new file and `*.tr-holding` both remain. The next open throws `sqlite_recovery_required`.                               |
+| `failPostInstall`                                               | `post_install_failed`. The previous destination is put back. A rejected sidecar remains and open is refused.                                  |
+| Holding file and install marker                                 | The next open throws `sqlite_recovery_required`. The holding file still has the study.                                                        |
+| Progress callback throws                                        | `backup_failed`. The previous backup still has the earlier study count.                                                                       |
+| Caller connection left open during backup                       | The promoted file validates and the caller stays `open`.                                                                                      |
+| `close()` during an open transaction                            | The uncommitted study is absent after reopen.                                                                                                 |
+| Process exit before `COMMIT`                                    | The study is absent. Integrity is ok. Schema version stays 2.                                                                                 |
+
+## Local timing
+
+One run of the M009.1 tests on this Windows machine, Node.js 24.11.0, one synthetic study, backup file 311,296 bytes:
+
+| Step                                        | Observed                      |
+| ------------------------------------------- | ----------------------------- |
+| Backup promotion                            | 80.5 ms                       |
+| Validation                                  | 17.8 ms                       |
+| Restore                                     | 135.6 ms                      |
+| Graceful shutdown while a callback was held | 50.1 ms until `drain_timeout` |
+| Close after that callback was released      | 8.5 ms                        |
+| Idle graceful shutdown                      | 10.5 ms                       |
+| Test process heap                           | 11,938,912 bytes              |
+
+These are one-process observations, not capacity claims.
