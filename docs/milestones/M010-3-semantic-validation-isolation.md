@@ -30,7 +30,13 @@ M010.2 is merged as pull request #30, commit `e9765264002f048e3ade27f00129d1f6f0
 - Audit command ids are synthetic tokens. A legal token that is not `cmd_` plus 12 characters was not separated from the hash check.
 - A rewritten audit event and hash still verifies.
 - Power loss was not run. Symlink refusal was not re-run on this Windows token.
-- Memory was not sampled. The timings below are round wall time, including process start. They are not capacity numbers. p99 is not reported for 10 samples.
-- Linux is the CI run for this pull request, not this Windows log.
+- Memory was not sampled. Round wall times, including process start, are in [the benchmark note](../benchmarks/m010-3-multiprocess-benchmarks.md). They are not capacity numbers. p99 is not reported for 10 samples.
+
+## Linux CI
+
+Those Windows round timings were not repeated as a separate Linux log. The suite, including the 10-round process tests, passed on Linux in both checks for commit `340b6252c58d2182a1aaf67f182b796c8477f4ae`:
+
+- https://github.com/mahitss/TrialRelay/actions/runs/49074627835 (1m52s)
+- https://github.com/mahitss/TrialRelay/actions/runs/49074634310 (1m41s)
 
 M002.1 remains partial. M002.2 remains blocked.
