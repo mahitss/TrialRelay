@@ -1,4 +1,12 @@
-import type { AuditEvent, EvidenceState } from "@trialrelay/domain";
+import type {
+  ActivationDecision,
+  AuditEvent,
+  EvidenceState,
+  PlanStatus,
+  ReadinessOutcome,
+  SiteStatus,
+  StudyStatus,
+} from "@trialrelay/domain";
 
 import { emptyAuditIntegrity, type AuditIntegrity } from "./audit-integrity.ts";
 
@@ -6,7 +14,7 @@ export interface StudyRecord {
   readonly id: string;
   readonly tenantId: string;
   readonly code: string;
-  readonly status: "active";
+  readonly status: StudyStatus;
   readonly version: number;
   readonly createdBy: string;
 }
@@ -16,7 +24,7 @@ export interface SiteRecord {
   readonly tenantId: string;
   readonly studyId: string;
   readonly code: string;
-  readonly status: "registered" | "activated";
+  readonly status: SiteStatus;
   readonly version: number;
 }
 
@@ -46,7 +54,7 @@ export interface PlanRecord {
   readonly id: string;
   readonly tenantId: string;
   readonly amendmentId: string;
-  readonly status: "draft" | "approved";
+  readonly status: PlanStatus;
   readonly obligations: readonly ObligationInput[];
   readonly version: number;
   readonly approvedBy: string | null;
@@ -80,8 +88,8 @@ export interface ActivationRecord {
   readonly studyId: string;
   readonly siteId: string;
   readonly amendmentId: string;
-  readonly decision: "activate" | "decline";
-  readonly readiness: "ready" | "not_ready";
+  readonly decision: ActivationDecision;
+  readonly readiness: ReadinessOutcome;
   readonly actorId: string;
   readonly reasonCode: string;
   readonly version: number;

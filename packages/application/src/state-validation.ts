@@ -1,8 +1,13 @@
 import {
   type EvidenceState,
-  evidenceStates,
+  isActivationDecision,
   isIdempotencyKey,
   isOperationalCode,
+  isPlanStatus,
+  isReadinessOutcome,
+  isSiteStatus,
+  isStoredEvidenceState,
+  isStudyStatus,
   isSyntheticToken,
   isUtcInstant,
   parseAmendmentId,
@@ -529,13 +534,17 @@ function readStudies(value: unknown, fail: IssueWriter): StudyRecord[] {
     }
     const id = requireId(parseStudyId(item["id"]), "studies", fail, "id");
     const tenantId = requireId(parseTenantId(item["tenantId"]), "studies", fail, "tenantId");
+    const code = item["code"];
+    const status = item["status"];
+    const version = item["version"];
+    const createdBy = item["createdBy"];
     if (
       id === null ||
       tenantId === null ||
-      !isOperationalCode(item["code"]) ||
-      item["status"] !== "active" ||
-      !positiveInt(item["version"]) ||
-      !isSyntheticToken(item["createdBy"])
+      !isOperationalCode(code) ||
+      !isStudyStatus(status) ||
+      !positiveInt(version) ||
+      !isSyntheticToken(createdBy)
     ) {
       fail("invalid_field", "studies", id, "study", "Study record is not valid.");
       return null;
@@ -543,10 +552,10 @@ function readStudies(value: unknown, fail: IssueWriter): StudyRecord[] {
     return {
       id,
       tenantId,
-      code: item["code"],
-      status: "active",
-      version: item["version"],
-      createdBy: item["createdBy"],
+      code,
+      status,
+      version,
+      createdBy,
     };
   });
 }
@@ -560,13 +569,16 @@ function readSites(value: unknown, fail: IssueWriter): SiteRecord[] {
     const id = requireId(parseSiteId(item["id"]), "sites", fail, "id");
     const tenantId = requireId(parseTenantId(item["tenantId"]), "sites", fail, "tenantId");
     const studyId = requireId(parseStudyId(item["studyId"]), "sites", fail, "studyId");
+    const code = item["code"];
+    const status = item["status"];
+    const version = item["version"];
     if (
       id === null ||
       tenantId === null ||
       studyId === null ||
-      !isOperationalCode(item["code"]) ||
-      (item["status"] !== "registered" && item["status"] !== "activated") ||
-      !positiveInt(item["version"])
+      !isOperationalCode(code) ||
+      !isSiteStatus(status) ||
+      !positiveInt(version)
     ) {
       fail("invalid_field", "sites", id, "site", "Site record is not valid.");
       return null;
@@ -575,9 +587,9 @@ function readSites(value: unknown, fail: IssueWriter): SiteRecord[] {
       id,
       tenantId,
       studyId,
-      code: item["code"],
-      status: item["status"],
-      version: item["version"],
+      code,
+      status,
+      version,
     };
   });
 }
@@ -674,16 +686,18 @@ function readPlans(value: unknown, fail: IssueWriter): PlanRecord[] {
       "amendmentId",
     );
     const obligations = readObligations(item["obligations"], id, fail);
+    const status = item["status"];
+    const version = item["version"];
     const approvedBy = item["approvedBy"];
     if (
       id === null ||
       tenantId === null ||
       amendmentId === null ||
       obligations === null ||
-      (item["status"] !== "draft" && item["status"] !== "approved") ||
-      !positiveInt(item["version"]) ||
+      !isPlanStatus(status) ||
+      !positiveInt(version) ||
       !(approvedBy === null || isSyntheticToken(approvedBy)) ||
-      (item["status"] === "approved" && !isSyntheticToken(approvedBy))
+      (status === "approved" && !isSyntheticToken(approvedBy))
     ) {
       fail("invalid_field", "plans", id, "plan", "Plan record is not valid.");
       return null;
@@ -692,9 +706,9 @@ function readPlans(value: unknown, fail: IssueWriter): PlanRecord[] {
       id,
       tenantId,
       amendmentId,
-      status: item["status"],
+      status,
       obligations,
-      version: item["version"],
+      version,
       approvedBy: approvedBy === null ? null : approvedBy,
     };
   });
@@ -782,9 +796,7 @@ function readEvidence(value: unknown, fail: IssueWriter): EvidenceRecord[] {
       tenantId === null ||
       siteId === null ||
       taskId === null ||
-      typeof state !== "string" ||
-      !(evidenceStates as readonly string[]).includes(state) ||
-      state === "absent" ||
+      !isStoredEvidenceState(state) ||
       !positiveInt(item["version"]) ||
       !isSyntheticToken(submittedBy) ||
       (reviewed && !isSyntheticToken(reviewedBy)) ||
@@ -845,18 +857,24 @@ function readActivations(value: unknown, fail: IssueWriter): ActivationRecord[] 
       fail,
       "amendmentId",
     );
+    const decision = item["decision"];
+    const readiness = item["readiness"];
+    const actorId = item["actorId"];
+    const reasonCode = item["reasonCode"];
+    const version = item["version"];
+    const createdAt = item["createdAt"];
     if (
       id === null ||
       tenantId === null ||
       studyId === null ||
       siteId === null ||
       amendmentId === null ||
-      (item["decision"] !== "activate" && item["decision"] !== "decline") ||
-      (item["readiness"] !== "ready" && item["readiness"] !== "not_ready") ||
-      !isSyntheticToken(item["actorId"]) ||
-      !isOperationalCode(item["reasonCode"]) ||
-      !positiveInt(item["version"]) ||
-      !isUtcInstant(item["createdAt"])
+      !isActivationDecision(decision) ||
+      !isReadinessOutcome(readiness) ||
+      !isSyntheticToken(actorId) ||
+      !isOperationalCode(reasonCode) ||
+      !positiveInt(version) ||
+      !isUtcInstant(createdAt)
     ) {
       fail("invalid_field", "activations", id, "activation", "Activation record is not valid.");
       return null;
@@ -867,12 +885,12 @@ function readActivations(value: unknown, fail: IssueWriter): ActivationRecord[] 
       studyId,
       siteId,
       amendmentId,
-      decision: item["decision"],
-      readiness: item["readiness"],
-      actorId: item["actorId"],
-      reasonCode: item["reasonCode"],
-      version: item["version"],
-      createdAt: item["createdAt"],
+      decision,
+      readiness,
+      actorId,
+      reasonCode,
+      version,
+      createdAt,
     };
   });
 }
@@ -941,6 +959,42 @@ function readAudits(value: unknown, fail: IssueWriter): AuditEvent[] {
   });
 }
 
+export function isPersistedIdempotencyRecord(item: {
+  readonly key: unknown;
+  readonly tenantId: unknown;
+  readonly actorId: unknown;
+  readonly commandType: unknown;
+  readonly fingerprint: unknown;
+  readonly outcome: unknown;
+  readonly entityId: unknown;
+  readonly correlationId: unknown;
+  readonly createdAt: unknown;
+}): item is {
+  readonly key: string;
+  readonly tenantId: string;
+  readonly actorId: string;
+  readonly commandType: keyof typeof COMMAND_ENTITY;
+  readonly fingerprint: string;
+  readonly outcome: "applied";
+  readonly entityId: string;
+  readonly correlationId: string;
+  readonly createdAt: string;
+} {
+  const commandType = item.commandType;
+  return (
+    isIdempotencyKey(item.key) &&
+    parseTenantId(item.tenantId).ok &&
+    isSyntheticToken(item.actorId) &&
+    typeof commandType === "string" &&
+    commandType in COMMAND_ENTITY &&
+    isCanonicalFingerprint(item.fingerprint, OPERATIONAL_LIMITS.fingerprintLength) &&
+    item.outcome === "applied" &&
+    parseEntity(commandType, item.entityId) &&
+    isSyntheticToken(item.correlationId) &&
+    isUtcInstant(item.createdAt)
+  );
+}
+
 function readIdempotency(value: unknown, fail: IssueWriter): IdempotencyRecord[] {
   return readCollection("idempotency", OPERATIONAL_LIMITS.idempotency, value, fail, (item) => {
     if (
@@ -965,19 +1019,18 @@ function readIdempotency(value: unknown, fail: IssueWriter): IdempotencyRecord[]
       );
       return null;
     }
-    const commandType = item["commandType"];
-    if (
-      !isIdempotencyKey(item["key"]) ||
-      !parseTenantId(item["tenantId"]).ok ||
-      !isSyntheticToken(item["actorId"]) ||
-      typeof commandType !== "string" ||
-      !(commandType in COMMAND_ENTITY) ||
-      !isCanonicalFingerprint(item["fingerprint"], OPERATIONAL_LIMITS.fingerprintLength) ||
-      item["outcome"] !== "applied" ||
-      !parseEntity(commandType, item["entityId"]) ||
-      !isSyntheticToken(item["correlationId"]) ||
-      !isUtcInstant(item["createdAt"])
-    ) {
+    const candidate = {
+      key: item["key"],
+      tenantId: item["tenantId"],
+      actorId: item["actorId"],
+      commandType: item["commandType"],
+      fingerprint: item["fingerprint"],
+      outcome: item["outcome"],
+      entityId: item["entityId"],
+      correlationId: item["correlationId"],
+      createdAt: item["createdAt"],
+    };
+    if (!isPersistedIdempotencyRecord(candidate)) {
       fail(
         "invalid_field",
         "idempotency",
@@ -987,17 +1040,7 @@ function readIdempotency(value: unknown, fail: IssueWriter): IdempotencyRecord[]
       );
       return null;
     }
-    return {
-      key: item["key"],
-      tenantId: item["tenantId"] as string,
-      actorId: item["actorId"],
-      commandType,
-      fingerprint: item["fingerprint"],
-      outcome: "applied",
-      entityId: item["entityId"] as string,
-      correlationId: item["correlationId"],
-      createdAt: item["createdAt"],
-    };
+    return candidate;
   });
 }
 

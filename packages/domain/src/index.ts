@@ -13,7 +13,8 @@ export type {
 } from "./authorization.ts";
 export { actorTypes, permissions, roles } from "./authorization.ts";
 
-export { decideActivation } from "./activation.ts";
+export { decideActivation, isActivationDecision, isReadinessOutcome } from "./activation.ts";
+export { activationDecisions, readinessOutcomes } from "./activation.ts";
 export type {
   ActivationDecision,
   ActivationRequest,
@@ -24,7 +25,11 @@ export type {
 export { decideVersionedEvidenceCommand } from "./evidence-command.ts";
 export type { VersionedEvidenceCommand, VersionedEvidenceDecision } from "./evidence-command.ts";
 
-export { applyEvidenceOperation, evidenceSatisfiesObligation } from "./evidence.ts";
+export {
+  applyEvidenceOperation,
+  evidenceSatisfiesObligation,
+  isStoredEvidenceState,
+} from "./evidence.ts";
 export type { EvidenceOperation, EvidenceState } from "./evidence.ts";
 export { evidenceOperations, evidenceStates } from "./evidence.ts";
 
@@ -56,7 +61,12 @@ export {
   OPERATIONAL_CODE,
   SYNTHETIC_TOKEN,
 } from "./identifiers.ts";
+export { recordIdPrefixes } from "./identifiers.ts";
 export type { RecordIdPrefix } from "./identifiers.ts";
+
+export { isPlanStatus, isSiteStatus, isStudyStatus } from "./persisted-status.ts";
+export { planStatuses, siteStatuses, studyStatuses } from "./persisted-status.ts";
+export type { PlanStatus, SiteStatus, StudyStatus } from "./persisted-status.ts";
 
 export { evaluateReadiness } from "./readiness.ts";
 export type {

@@ -14,10 +14,11 @@ A file is not restorable merely because SQLite can open it. `validateSqliteDatab
 | `malformed_schema`      | Version 2 is recorded, but a required column is missing or its declared type differs from `SQLITE_ACCEPTED_COLUMNS`.                |
 | `foreign_key_violation` | `foreign_key_check` returns rows.                                                                                                   |
 | `invalid_audit_chain`   | Audit metadata, links, order, or hashes do not match the local chain.                                                               |
+| `domain_invariant`      | A stored value fails the domain or operational-state contract. See [sqlite-semantic-integrity.md](sqlite-semantic-integrity.md).    |
 
 An unexpected failure throws `sqlite_validation_defect`. That message is the code only. The cause is kept for the developer running the test. It is not a client payload.
 
-The acceptance checks are integrity, schema version, required tables and columns, foreign keys, and `verifyAuditChain`. Another process can replace the path between the existence check and the open. `immutable=1` also does not read uncheckpointed WAL frames that live only in a sidecar. Backup files produced by `backup()` are complete files, and those are what restore validates.
+The acceptance checks are integrity, schema version, required tables and columns, semantic values, foreign keys, and `verifyAuditChain`. Semantic checks run before the foreign-key check. Another process can replace the path between the existence check and the open. `immutable=1` also does not read uncheckpointed WAL frames that live only in a sidecar. Backup files produced by `backup()` are complete files, and those are what restore validates.
 
 A consistent rewrite of an event and its hash still verifies. That is a limit of the trust model. The chain is not tamper-proof. A privileged file owner can recompute it.
 

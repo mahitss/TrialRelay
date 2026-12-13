@@ -28,7 +28,11 @@ export { fingerprint } from "./fingerprint.ts";
 export { planMigrations } from "./migration-plan.ts";
 export type { MigrationPlan, OperationalMigration } from "./migration-plan.ts";
 export { OperationalService, systemClock } from "./operational-service.ts";
-export { OPERATIONAL_LIMITS, validateOperationalState } from "./state-validation.ts";
+export {
+  isPersistedIdempotencyRecord,
+  OPERATIONAL_LIMITS,
+  validateOperationalState,
+} from "./state-validation.ts";
 export type { StateValidationIssue } from "./state-validation.ts";
 export type { Clock } from "./operational-service.ts";
 export type {

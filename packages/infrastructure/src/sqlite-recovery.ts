@@ -19,6 +19,7 @@ import type { AuditEvent } from "@trialrelay/domain";
 import { backup, DatabaseSync } from "node:sqlite";
 
 import { SQLITE_ACCEPTED_COLUMNS, SQLITE_SCHEMA_VERSION } from "./sqlite-schema.ts";
+import { hasSemanticViolation } from "./sqlite-semantics.ts";
 
 const REQUIRED_TABLES = Object.keys(SQLITE_ACCEPTED_COLUMNS);
 
@@ -233,6 +234,10 @@ function inspectDatabase(db: DatabaseSync): SqliteFileCode | null {
   if (shape !== null) {
     return shape;
   }
+  const semantic = domainCode(db);
+  if (semantic !== null) {
+    return semantic;
+  }
   if (foreignKeyViolations(db) > 0) {
     return "foreign_key_violation";
   }
@@ -240,7 +245,7 @@ function inspectDatabase(db: DatabaseSync): SqliteFileCode | null {
   if (audit !== null) {
     return audit;
   }
-  return domainCode(db);
+  return null;
 }
 
 function integrityCode(db: DatabaseSync): SqliteFileCode | null {
@@ -337,23 +342,7 @@ function auditCode(db: DatabaseSync): SqliteFileCode | null {
 
 function domainCode(db: DatabaseSync): SqliteFileCode | null {
   try {
-    const violations = db
-      .prepare(
-        `SELECT
-          (SELECT COUNT(*) FROM studies WHERE status != 'active' OR version < 1) +
-          (SELECT COUNT(*) FROM sites WHERE status NOT IN ('registered', 'activated') OR version < 1) +
-          (SELECT COUNT(*) FROM evidence WHERE state NOT IN ('submitted', 'accepted', 'rejected') OR version < 1) +
-          (SELECT COUNT(*) FROM activations
-            WHERE decision NOT IN ('activate', 'decline')
-               OR readiness NOT IN ('ready', 'not_ready')
-               OR version < 1) AS n`,
-      )
-      .get() as { n: number | bigint };
-    const count = typeof violations.n === "bigint" ? Number(violations.n) : violations.n;
-    if (count > 0) {
-      return "domain_invariant";
-    }
-    return null;
+    return hasSemanticViolation(db) ? "domain_invariant" : null;
   } catch (error) {
     return classifiedSqlite(error) ?? failDefect(error);
   }
