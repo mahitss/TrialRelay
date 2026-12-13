@@ -13,6 +13,11 @@ function isEvidenceState(value: string): value is EvidenceState {
   return evidenceStateSet.has(value);
 }
 
+/** A stored evidence row is never `absent`. Absence is the lack of a row. */
+export function isStoredEvidenceState(value: unknown): value is Exclude<EvidenceState, "absent"> {
+  return typeof value === "string" && value !== "absent" && evidenceStateSet.has(value);
+}
+
 function isEvidenceOperation(value: string): value is EvidenceOperation {
   return evidenceOperationSet.has(value);
 }

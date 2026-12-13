@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### M010.3 — Semantic validation and process isolation
+
+- Snapshot validation now uses the domain status lists, identifier parsers, and the operational idempotency predicate. Task version and plan status are included.
+- Reader and writer trials run in separate OS processes with an explicit ready barrier. Ten rounds were recorded on this Windows machine.
+
 ### M010.2 — Semantic integrity and reader snapshots
 
 - Snapshot validation records which stored values and links it rejects, and which version fields it does not check.

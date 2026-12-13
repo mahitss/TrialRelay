@@ -216,7 +216,7 @@ test("restore rejects schema, tables, foreign keys, and audit defects without ch
   crossDb
     .prepare(
       `INSERT INTO sites (id, tenant_id, study_id, code, status, version)
-       VALUES ('site_m0091fk0001', ?, 'stdy_missing00001', 'north', 'registered', 1)`,
+       VALUES ('site_m0091fk00001', ?, 'stdy_missing000001', 'north', 'registered', 1)`,
     )
     .run(tenant);
   crossDb.close();

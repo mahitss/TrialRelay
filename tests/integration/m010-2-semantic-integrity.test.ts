@@ -156,11 +156,6 @@ test("a missing audit link is invalid_audit_chain", async () => {
   await expectCode("DELETE FROM audit_links", "invalid_audit_chain");
 });
 
-test("task version zero is not rejected by the current snapshot check", async () => {
-  const dir = directory();
-  const backup = await validBackup(dir);
-  const broken = path.join(dir, "broken.sqlite");
-  copyFileSync(backup, broken);
-  mutate(broken, "UPDATE tasks SET version = 0");
-  assert.equal(validateSqliteDatabase(broken), null);
+test("task version zero is domain_invariant", async () => {
+  await expectCode("UPDATE tasks SET version = 0", "domain_invariant");
 });

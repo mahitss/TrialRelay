@@ -1,6 +1,6 @@
 const actorKinds = ["human", "ai", "system"] as const;
-const activationDecisions = ["activate", "decline"] as const;
-const readinessOutcomes = ["ready", "not_ready"] as const;
+export const activationDecisions = ["activate", "decline"] as const;
+export const readinessOutcomes = ["ready", "not_ready"] as const;
 
 export type ActorKind = (typeof actorKinds)[number];
 export type ActivationDecision = (typeof activationDecisions)[number];
@@ -8,6 +8,14 @@ export type ActivationDecision = (typeof activationDecisions)[number];
 const actorKindSet: ReadonlySet<string> = new Set(actorKinds);
 const activationDecisionSet: ReadonlySet<string> = new Set(activationDecisions);
 const readinessOutcomeSet: ReadonlySet<string> = new Set(readinessOutcomes);
+
+export function isActivationDecision(value: unknown): value is ActivationDecision {
+  return typeof value === "string" && activationDecisionSet.has(value);
+}
+
+export function isReadinessOutcome(value: unknown): value is (typeof readinessOutcomes)[number] {
+  return typeof value === "string" && readinessOutcomeSet.has(value);
+}
 
 export interface ActivationRequest {
   readonly actor: unknown;
